@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:health/health.dart';
 import '../models/health_data.dart';
 
@@ -11,7 +12,7 @@ class HealthService {
 
   /// 읽어올 데이터 타입 목록 (CLAUDE.md 기준 — VO2MAX는 health 12.2.1에 미지원)
   /// health 패키지의 HealthDataType enum에 VO2MAX 상수가 없으므로 제외
-  static final List<HealthDataType> _types = [
+  static const List<HealthDataType> _types = [
     HealthDataType.STEPS,
     HealthDataType.HEART_RATE,
     HealthDataType.ACTIVE_ENERGY_BURNED,
@@ -41,18 +42,25 @@ class HealthService {
   }
 
   /// 오늘 00:00 ~ 현재 시각 데이터 읽기
+  /// Health Connect 오류 또는 권한 취소 시 빈 목록 반환
   Future<List<HealthRecord>> fetchTodayData() async {
-    final now = DateTime.now();
-    final midnight = DateTime(now.year, now.month, now.day); // 오늘 자정
+    try {
+      final now = DateTime.now();
+      final midnight = DateTime(now.year, now.month, now.day); // 오늘 자정
 
-    final points = await _health.getHealthDataFromTypes(
-      startTime: midnight,
-      endTime: now,
-      types: _types,
-    );
+      final points = await _health.getHealthDataFromTypes(
+        startTime: midnight,
+        endTime: now,
+        types: _types,
+      );
 
-    // HealthDataPoint 리스트 → HealthRecord 리스트로 변환
-    return points.map(_toHealthRecord).toList();
+      // HealthDataPoint 리스트 → HealthRecord 리스트로 변환
+      return points.map(_toHealthRecord).toList();
+    } catch (e) {
+      // Health Connect 크래시 또는 권한 취소 시 조용히 빈 목록 반환
+      debugPrint('[HealthService] fetchTodayData 오류: $e');
+      return [];
+    }
   }
 
   /// HealthDataPoint → HealthRecord 변환
