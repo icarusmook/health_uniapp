@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:health/health.dart';
+import '../models/aggregated_data.dart';
 import '../models/health_data.dart';
 
 /// Android Health Connect 연동 전담 서비스 (싱글톤)
@@ -23,6 +24,7 @@ class HealthService {
     HealthDataType.BLOOD_OXYGEN,
     HealthDataType.WORKOUT,
     HealthDataType.WEIGHT,
+    HealthDataType.DISTANCE_DELTA, // 운동 거리(m) 집계용 추가
   ];
 
   /// Health Connect SDK 상태 확인
@@ -36,7 +38,12 @@ class HealthService {
         HealthConnectSdkStatus.sdkUnavailable;
   }
 
-  /// 11개 타입에 대한 읽기 권한 한번에 요청
+  /// 현재 권한이 모두 허용되어 있는지 확인 (런처 불필요 — HC SDK 직접 조회)
+  Future<bool> checkPermissions() async {
+    return await _health.hasPermissions(_types) ?? false;
+  }
+
+  /// 권한 요청 팝업 실행 (런처가 없으면 false 반환)
   Future<bool> requestPermissions() async {
     return await _health.requestAuthorization(_types);
   }
@@ -78,5 +85,230 @@ class HealthService {
       dateTo: p.dateTo,
       sourceApp: p.sourceId, // 출처 앱 패키지명 (Samsung Health, COROS 구분용)
     );
+  }
+
+  /// 기기 우선순위 중복 제거 — 동일 타입·겹치는 시간대에 Galaxy와 COROS가 모두 있으면
+  /// Galaxy 유지, COROS 제거. WORKOUT은 양쪽 모두 유지(운동 화면에서 출처 명시).
+  List<HealthRecord> deduplicateByPriority(List<HealthRecord> records) {
+    // WORKOUT은 별도 처리 — 두 기기 데이터 모두 보존
+    final workouts = records.where((r) => r.type == HealthDataType.WORKOUT).toList();
+    final others   = records.where((r) => r.type != HealthDataType.WORKOUT).toList();
+
+    // 타입별로 레코드를 묶어 기기 우선순위 적용
+    final byType = <HealthDataType, List<HealthRecord>>{};
+    for (final r in others) {
+      byType.putIfAbsent(r.type, () => []).add(r);
+    }
+
+    final result = <HealthRecord>[];
+    for (final typeRecords in byType.values) {
+      final galaxy = typeRecords.where((r) => r.deviceName == 'Galaxy Watch').toList();
+      final coros  = typeRecords.where((r) => r.deviceName == 'COROS').toList();
+      final other  = typeRecords
+          .where((r) => r.deviceName != 'Galaxy Watch' && r.deviceName != 'COROS')
+          .toList();
+
+      // Galaxy 레코드 전부 유지
+      result.addAll(galaxy);
+      // 기타 기기 레코드 전부 유지
+      result.addAll(other);
+
+      // COROS 레코드 중 Galaxy와 시간대가 겹치지 않는 것만 추가
+      for (final c in coros) {
+        final overlaps = galaxy.any(
+          (g) => g.dateFrom.isBefore(c.dateTo) && g.dateTo.isAfter(c.dateFrom),
+        );
+        if (!overlaps) result.add(c);
+      }
+    }
+
+    // WORKOUT은 항상 유지 (출처 구분 표시 목적)
+    return [...result, ...workouts];
+  }
+
+  /// HealthRecord 리스트 → TodaySummary 집계
+  TodaySummary aggregateToday(List<HealthRecord> records) {
+    final d = deduplicateByPriority(records);
+
+    // 총 걸음수 합산
+    final steps = d
+        .where((r) => r.type == HealthDataType.STEPS)
+        .fold(0, (s, r) => s + r.value.toInt());
+
+    // 총 활동 칼로리 합산
+    final calories = d
+        .where((r) => r.type == HealthDataType.ACTIVE_ENERGY_BURNED)
+        .fold(0.0, (s, r) => s + r.value);
+
+    // 평균 심박수 계산
+    final hrList = d.where((r) => r.type == HealthDataType.HEART_RATE).toList();
+    final avgHr = hrList.isEmpty
+        ? 0.0
+        : hrList.fold(0.0, (s, r) => s + r.value) / hrList.length;
+
+    // 가장 최근 SpO2 값 (Galaxy Watch 전용)
+    final spo2List = d
+        .where((r) => r.type == HealthDataType.BLOOD_OXYGEN)
+        .toList()
+      ..sort((a, b) => b.dateFrom.compareTo(a.dateFrom));
+    final spo2 = spo2List.isEmpty ? 0.0 : spo2List.first.value;
+
+    // 수면 타입별 분 단위 합산 헬퍼
+    int sleepMin(HealthDataType t) => d
+        .where((r) => r.type == t)
+        .fold(0, (s, r) => s + r.dateTo.difference(r.dateFrom).inMinutes);
+
+    final totalSleep = sleepMin(HealthDataType.SLEEP_ASLEEP);
+    final sleep = totalSleep > 0
+        ? SleepSummary(
+            total: Duration(minutes: totalSleep),
+            deep:  Duration(minutes: sleepMin(HealthDataType.SLEEP_DEEP)),
+            rem:   Duration(minutes: sleepMin(HealthDataType.SLEEP_REM)),
+          )
+        : null;
+
+    // DISTANCE_DELTA는 미터 단위 → 킬로미터로 변환
+    final distanceKm = d
+            .where((r) => r.type == HealthDataType.DISTANCE_DELTA)
+            .fold(0.0, (s, r) => s + r.value) /
+        1000;
+
+    // WORKOUT 레코드별 동일 시간대 내 거리·칼로리·심박 매핑
+    final workoutRecords = d.where((r) => r.type == HealthDataType.WORKOUT).toList();
+    final workouts = workoutRecords.map((w) {
+      double sumDist = 0;
+      double sumCal  = 0;
+      final hrInWindow = <double>[];
+
+      for (final r in d) {
+        // 운동 세션 시간 창 내에 속하는 레코드 필터링
+        final inWindow = !r.dateFrom.isBefore(w.dateFrom) && !r.dateTo.isAfter(w.dateTo);
+        if (!inWindow) continue;
+        if (r.type == HealthDataType.DISTANCE_DELTA) sumDist += r.value;
+        if (r.type == HealthDataType.ACTIVE_ENERGY_BURNED) sumCal += r.value;
+        if (r.type == HealthDataType.HEART_RATE) hrInWindow.add(r.value);
+      }
+
+      return WorkoutSession(
+        exerciseType: w.value.toInt(),
+        startTime:    w.dateFrom,
+        endTime:      w.dateTo,
+        distanceKm:   sumDist / 1000, // 미터 → 킬로미터
+        calories:     sumCal,
+        avgHeartRate: hrInWindow.isEmpty
+            ? 0.0
+            : hrInWindow.fold(0.0, (s, v) => s + v) / hrInWindow.length,
+        deviceName: w.deviceName,
+      );
+    }).toList();
+
+    return TodaySummary(
+      steps:        steps,
+      distanceKm:   distanceKm,
+      calories:     calories,
+      avgHeartRate: avgHr,
+      spo2:         spo2,
+      sleep:        sleep,
+      workouts:     workouts,
+    );
+  }
+
+  /// 이번 주(월~일) 요일별 운동 세션 맵 반환 (weekday 1=월 ~ 7=일)
+  Future<Map<int, List<WorkoutSession>>> fetchWeekWorkouts() async {
+    try {
+      final now    = DateTime.now();
+      // 이번 주 월요일 00:00 계산 (weekday: 1=월, 7=일)
+      final monday = DateTime(now.year, now.month, now.day)
+          .subtract(Duration(days: now.weekday - 1));
+
+      final points = await _health.getHealthDataFromTypes(
+        startTime: monday,
+        endTime:   now,
+        types:     _types,
+      );
+      final records = points.map(_toHealthRecord).toList();
+
+      // 요일별로 분리해 각 날의 운동 세션 집계
+      final result = <int, List<WorkoutSession>>{};
+      for (int d = 1; d <= 7; d++) {
+        final dayStart = monday.add(Duration(days: d - 1));
+        final dayEnd   = dayStart.add(const Duration(days: 1));
+        final dayRecs  = records
+            .where((r) => !r.dateFrom.isBefore(dayStart) && r.dateFrom.isBefore(dayEnd))
+            .toList();
+        result[d] = aggregateToday(dayRecs).workouts;
+      }
+      return result;
+    } catch (e) {
+      debugPrint('[HealthService] fetchWeekWorkouts 오류: $e');
+      return {};
+    }
+  }
+
+  /// HealthRecord 리스트 → 시간순 타임라인 이벤트 목록
+  /// 수면 종료, 운동, 심박(시간당 1건), 워치 교체 이벤트 포함
+  List<TimelineEvent> buildTimeline(List<HealthRecord> records) {
+    final events = <TimelineEvent>[];
+    final sorted = [...records]..sort((a, b) => a.dateFrom.compareTo(b.dateFrom));
+
+    // 수면 종료 이벤트 — 수면 레코드의 endTime을 이벤트 시각으로 사용
+    for (final r in sorted.where((r) => r.type == HealthDataType.SLEEP_ASLEEP)) {
+      events.add(TimelineEvent(
+        time:   r.dateTo,
+        type:   TimelineEventType.sleep,
+        label:  '수면 종료',
+        device: r.deviceName,
+        data:   {'durationMin': r.dateTo.difference(r.dateFrom).inMinutes},
+      ));
+    }
+
+    // 운동 이벤트 — 시작 시각 기준으로 삽입
+    for (final r in sorted.where((r) => r.type == HealthDataType.WORKOUT)) {
+      events.add(TimelineEvent(
+        time:   r.dateFrom,
+        type:   TimelineEventType.workout,
+        label:  buildExerciseName(r.dateFrom, r.value.toInt()),
+        device: r.deviceName,
+        data:   {'exerciseType': r.value.toInt(), 'endTime': r.dateTo},
+      ));
+    }
+
+    // 심박 이벤트 — 시간당 마지막 1건만 표시 (표시 밀도 조절)
+    final hrByHour = <int, HealthRecord>{};
+    for (final r in sorted.where((r) => r.type == HealthDataType.HEART_RATE)) {
+      hrByHour[r.dateFrom.hour] = r; // 같은 시간대 레코드는 나중 것으로 덮어쓰기
+    }
+    for (final r in hrByHour.values) {
+      events.add(TimelineEvent(
+        time:   r.dateFrom,
+        type:   TimelineEventType.heartRate,
+        label:  '심박 측정',
+        device: r.deviceName,
+        data:   {'bpm': r.value.toInt()},
+      ));
+    }
+
+    // 워치 교체 이벤트 — 인접 레코드 기기가 달라지는 순간 삽입
+    String prevDevice = '';
+    for (final r in sorted) {
+      final dev = r.deviceName;
+      if (prevDevice.isNotEmpty &&
+          prevDevice != dev &&
+          (dev == 'Galaxy Watch' || dev == 'COROS')) {
+        events.add(TimelineEvent(
+          time:   r.dateFrom,
+          type:   TimelineEventType.watchSwap,
+          label:  '워치 교체',
+          device: dev,
+          data:   {'from': prevDevice, 'to': dev},
+        ));
+      }
+      // Galaxy Watch 또는 COROS 기기만 교체 추적 대상으로 사용
+      if (dev == 'Galaxy Watch' || dev == 'COROS') prevDevice = dev;
+    }
+
+    // 시간 오름차순으로 최종 정렬
+    events.sort((a, b) => a.time.compareTo(b.time));
+    return events;
   }
 }

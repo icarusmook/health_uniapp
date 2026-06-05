@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:health/health.dart';
 import 'package:health_uniapp/models/aggregated_data.dart';
+import 'package:health_uniapp/models/health_data.dart';
+import 'package:health_uniapp/services/health_service.dart';
 
 void main() {
   group('getTimePeriod', () {
@@ -55,6 +58,44 @@ void main() {
         deviceName: 'Galaxy Watch',
       );
       expect(s.paceString, '—');
+    });
+  });
+
+  group('deduplicateByPriority', () {
+    final svc = HealthService();
+
+    HealthRecord makeRecord(HealthDataType type, String source, int fromH, int toH, double val) {
+      final date = DateTime(2026, 6, 6);
+      return HealthRecord(
+        type: type,
+        value: val,
+        unit: 'count',
+        dateFrom: date.add(Duration(hours: fromH)),
+        dateTo: date.add(Duration(hours: toH)),
+        sourceApp: source,
+      );
+    }
+
+    test('Galaxy와 COROS 겹치는 구간 → Galaxy 유지, COROS 제거', () {
+      final galaxy = makeRecord(HealthDataType.HEART_RATE, 'com.samsung.shealth', 10, 12, 72.0);
+      final coros  = makeRecord(HealthDataType.HEART_RATE, 'com.coros.app',       11, 13, 80.0);
+      final result = svc.deduplicateByPriority([galaxy, coros]);
+      expect(result.length, 1);
+      expect(result.first.deviceName, 'Galaxy Watch');
+    });
+
+    test('시간대가 겹치지 않으면 둘 다 유지', () {
+      final galaxy = makeRecord(HealthDataType.HEART_RATE, 'com.samsung.shealth', 8,  10, 72.0);
+      final coros  = makeRecord(HealthDataType.HEART_RATE, 'com.coros.app',       14, 16, 80.0);
+      final result = svc.deduplicateByPriority([galaxy, coros]);
+      expect(result.length, 2);
+    });
+
+    test('WORKOUT 타입은 중복 제거 없이 둘 다 유지', () {
+      final gWorkout = makeRecord(HealthDataType.WORKOUT, 'com.samsung.shealth', 12, 13, 79.0);
+      final cWorkout = makeRecord(HealthDataType.WORKOUT, 'com.coros.app',       12, 13, 56.0);
+      final result = svc.deduplicateByPriority([gWorkout, cWorkout]);
+      expect(result.length, 2);
     });
   });
 }
