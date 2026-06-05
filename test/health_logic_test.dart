@@ -7,6 +7,8 @@ void main() {
     test('4시 → 심야', () => expect(getTimePeriod(4), '심야'));
     test('5시 → 새벽', () => expect(getTimePeriod(5), '새벽'));
     test('9시 → 아침', () => expect(getTimePeriod(9), '아침'));
+    test('10시 → 오전', () => expect(getTimePeriod(10), '오전'));
+    test('11시 → 점심', () => expect(getTimePeriod(11), '점심'));
     test('12시 → 점심', () => expect(getTimePeriod(12), '점심'));
     test('18시 → 저녁', () => expect(getTimePeriod(18), '저녁'));
     test('23시 → 밤', () => expect(getTimePeriod(23), '밤'));

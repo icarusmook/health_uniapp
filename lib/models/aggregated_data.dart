@@ -42,10 +42,7 @@ class WorkoutSession {
   // "5'42"" 형식 km당 페이스 (거리 0이면 '—')
   String get paceString {
     if (distanceKm <= 0 || duration.inSeconds <= 0) return '—';
-    final secPerKm = duration.inSeconds / distanceKm;
-    final min = (secPerKm ~/ 60).toString();
-    final sec = (secPerKm % 60).toInt().toString().padLeft(2, '0');
-    return "$min'$sec\"";
+    return _formatPace(duration.inSeconds / distanceKm);
   }
 
   // 운동 이름 자동 생성 (시간대 + 종목, 예: "저녁 러닝")
@@ -85,10 +82,7 @@ class TodaySummary {
     final totalKm = runs.fold(0.0, (s, w) => s + w.distanceKm);
     if (totalKm <= 0) return '—';
 
-    final secPerKm = totalSec / totalKm;
-    final min = (secPerKm ~/ 60).toString();
-    final sec = (secPerKm % 60).toInt().toString().padLeft(2, '0');
-    return "$min'$sec\"";
+    return _formatPace(totalSec / totalKm);
   }
 }
 
@@ -144,3 +138,10 @@ String getExerciseName(int type) => _exerciseNames[type] ?? '운동';
 /// 시작 시간과 운동 타입으로 최종 운동 이름 생성 (예: "저녁 러닝", "점심 산책")
 String buildExerciseName(DateTime start, int type) =>
     '${getTimePeriod(start.hour)} ${getExerciseName(type)}';
+
+// 페이스 포맷 헬퍼 — secPerKm를 "M'SS"" 형식 문자열로 변환
+String _formatPace(double secPerKm) {
+  final min = (secPerKm ~/ 60).toString();
+  final sec = (secPerKm.toInt() % 60).toString().padLeft(2, '0');
+  return "$min'$sec\"";
+}
