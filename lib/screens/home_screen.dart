@@ -20,6 +20,8 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _loading = true;
   TodaySummary _summary = const TodaySummary();
   List<HealthRecord> _records = [];
+  double _galaxyCalories = 0;
+  double _corosCalories = 0;
 
   @override
   void initState() {
@@ -31,10 +33,26 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _loading = true);
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
+
+    // 칼로리 값 1회만 계산 (dedup 이중 계산 제거)
+    final deduped = widget.service.deduplicateByPriority(records);
+    final gCal = deduped
+        .where((r) =>
+            r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
+            r.deviceName == 'Galaxy Watch')
+        .fold(0.0, (s, r) => s + r.value);
+    final cCal = deduped
+        .where((r) =>
+            r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
+            r.deviceName == 'COROS')
+        .fold(0.0, (s, r) => s + r.value);
+
     if (!mounted) return;
     setState(() {
       _records  = records;
       _summary  = summary;
+      _galaxyCalories = gCal;
+      _corosCalories = cCal;
       _loading  = false;
     });
   }
@@ -80,8 +98,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   // 칼로리 도넛 링 차트 — Galaxy + COROS 합산
                   Center(
                     child: CalorieRingChart(
-                      galaxyCalories: _galaxyCalories(),
-                      corosCalories: _corosCalories(),
+                      galaxyCalories: _galaxyCalories,
+                      corosCalories: _corosCalories,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -165,23 +183,4 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Galaxy Watch 칼로리 합산 (우선순위 적용 후 레코드 기준)
-  double _galaxyCalories() {
-    final deduped = widget.service.deduplicateByPriority(_records);
-    return deduped
-        .where((r) =>
-            r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
-            r.deviceName == 'Galaxy Watch')
-        .fold(0.0, (s, r) => s + r.value);
-  }
-
-  // COROS 칼로리 합산
-  double _corosCalories() {
-    final deduped = widget.service.deduplicateByPriority(_records);
-    return deduped
-        .where((r) =>
-            r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
-            r.deviceName == 'COROS')
-        .fold(0.0, (s, r) => s + r.value);
-  }
 }
