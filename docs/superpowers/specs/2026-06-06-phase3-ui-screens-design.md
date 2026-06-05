@@ -62,14 +62,20 @@ lib/
 ### 데이터 매핑
 ```dart
 // HealthService.fetchTodayData() 결과에서 집계
-steps       → HealthDataType.STEPS (Galaxy)
-distance    → WORKOUT records의 거리 합산 (COROS)
-heartRate   → HEART_RATE 평균 (Galaxy)
-pace        → WORKOUT의 평균 페이스 (COROS)
-sleep       → SLEEP_ASLEEP + SLEEP_DEEP + SLEEP_REM (Galaxy)
-spo2        → BLOOD_OXYGEN 최근값 (Galaxy)
-vo2max      → VO2MAX 최근값 (COROS) — health 12.2.1 미지원 시 "-" 표시
-calories    → ACTIVE_ENERGY_BURNED 합산 (양쪽)
+// ── 양쪽 합산 (Galaxy + COROS 모두 기록 가능) ──────────────────
+steps       → STEPS 합계          (Galaxy 00~14시 + COROS 14~22시)
+distance    → WORKOUT 거리 합계    (Galaxy 운동 + COROS 운동 전체)
+calories    → ACTIVE_ENERGY_BURNED 합계  (양쪽 시간대 모두)
+heartRate   → HEART_RATE 전체 평균 (Galaxy 00~14·22~24시 + COROS 14~22시)
+workouts    → WORKOUT 세션 전체    (양쪽 기기 운동 기록 모두 표시)
+
+// ── Galaxy Watch 전용 (해당 기기 데이터만 사용) ─────────────────
+sleep       → SLEEP_ASLEEP + SLEEP_DEEP + SLEEP_REM
+spo2        → BLOOD_OXYGEN 최근값
+
+// ── COROS 전용 (해당 기기 데이터만 사용) ────────────────────────
+pace        → WORKOUT 평균 페이스  (COROS 러닝 세션 기준)
+vo2max      → VO2MAX 최근값        (health 12.2.1 미지원 시 "-" 표시)
 ```
 
 ---
