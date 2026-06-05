@@ -181,8 +181,10 @@ class HealthService {
       final hrInWindow = <double>[];
 
       for (final r in d) {
-        // 운동 세션 시간 창 내에 속하는 레코드 필터링
-        final inWindow = !r.dateFrom.isBefore(w.dateFrom) && !r.dateTo.isAfter(w.dateTo);
+        // 운동 세션 시간 창과 교차(intersection)하는 레코드 필터링
+        // 기존: 서브 레코드 전체가 창 안에 있어야 함 → 너무 엄격
+        // 변경: 표준 구간 교차 조건 사용 (deduplicateByPriority 와 동일 논리)
+        final inWindow = r.dateFrom.isBefore(w.dateTo) && r.dateTo.isAfter(w.dateFrom);
         if (!inWindow) continue;
         if (r.type == HealthDataType.DISTANCE_DELTA) sumDist += r.value;
         if (r.type == HealthDataType.ACTIVE_ENERGY_BURNED) sumCal += r.value;
@@ -274,9 +276,10 @@ class HealthService {
     }
 
     // 심박 이벤트 — 시간당 마지막 1건만 표시 (표시 밀도 조절)
-    final hrByHour = <int, HealthRecord>{};
+    // 키: "day:hour" 복합 문자열 — hour 단독 사용 시 복수 날 데이터가 서로 덮어쓰는 버그 방지
+    final hrByHour = <String, HealthRecord>{};
     for (final r in sorted.where((r) => r.type == HealthDataType.HEART_RATE)) {
-      hrByHour[r.dateFrom.hour] = r; // 같은 시간대 레코드는 나중 것으로 덮어쓰기
+      hrByHour['${r.dateFrom.day}:${r.dateFrom.hour}'] = r; // 같은 날·시간대 레코드는 나중 것으로 덮어쓰기
     }
     for (final r in hrByHour.values) {
       events.add(TimelineEvent(
@@ -289,12 +292,16 @@ class HealthService {
     }
 
     // 워치 교체 이벤트 — 인접 레코드 기기가 달라지는 순간 삽입
+    // 30분 이상 간격이 있어야 진짜 교체로 판단 (짧은 시간 내 중복 이벤트 방지)
     String prevDevice = '';
+    DateTime? prevTime;
     for (final r in sorted) {
       final dev = r.deviceName;
       if (prevDevice.isNotEmpty &&
           prevDevice != dev &&
-          (dev == 'Galaxy Watch' || dev == 'COROS')) {
+          (dev == 'Galaxy Watch' || dev == 'COROS') &&
+          prevTime != null &&
+          r.dateFrom.difference(prevTime).inMinutes > 30) {
         events.add(TimelineEvent(
           time:   r.dateFrom,
           type:   TimelineEventType.watchSwap,
@@ -304,7 +311,10 @@ class HealthService {
         ));
       }
       // Galaxy Watch 또는 COROS 기기만 교체 추적 대상으로 사용
-      if (dev == 'Galaxy Watch' || dev == 'COROS') prevDevice = dev;
+      if (dev == 'Galaxy Watch' || dev == 'COROS') {
+        prevDevice = dev;
+        prevTime = r.dateFrom;
+      }
     }
 
     // 시간 오름차순으로 최종 정렬
