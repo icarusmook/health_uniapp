@@ -59,23 +59,37 @@ lib/
 5. **수면 카드**: 총 수면 / 깊은잠 / REM (Galaxy Watch 전용)
 6. **건강 지표 그리드** (1×2): SpO2 (Galaxy ●) / VO2Max (COROS ●)
 
+### 기기 우선순위 원칙
+- Galaxy Watch와 COROS가 동일 시간대에 같은 데이터 타입을 모두 기록한 경우 → **Galaxy Watch 우선**
+- 한 기기만 연결된 시간대는 해당 기기 데이터를 그대로 사용
+- 판별 기준: `HealthRecord.sourceApp` 내 'samsung' 포함 → Galaxy, 'coros' 포함 → COROS
+- 시간대는 하드코딩하지 않음 — 실제 Health Connect에 기록된 데이터 기준
+
+```dart
+// 우선순위 적용 예시 (동일 타입·동일 시간 구간 중복 시)
+List<HealthRecord> dedup(List<HealthRecord> records) {
+  // 같은 타입·겹치는 시간대에 두 기기 데이터가 모두 있으면 Galaxy 우선 선택
+  // 중복 없으면 그대로 유지
+}
+```
+
 ### 데이터 매핑
 ```dart
-// HealthService.fetchTodayData() 결과에서 집계
-// ── 양쪽 합산 (Galaxy + COROS 모두 기록 가능) ──────────────────
-steps       → STEPS 합계          (Galaxy 00~14시 + COROS 14~22시)
-distance    → WORKOUT 거리 합계    (Galaxy 운동 + COROS 운동 전체)
-calories    → ACTIVE_ENERGY_BURNED 합계  (양쪽 시간대 모두)
-heartRate   → HEART_RATE 전체 평균 (Galaxy 00~14·22~24시 + COROS 14~22시)
-workouts    → WORKOUT 세션 전체    (양쪽 기기 운동 기록 모두 표시)
+// HealthService.fetchTodayData() 결과에서 집계 (우선순위 적용 후)
+// ── 양쪽 집계 (연결된 기기 데이터 모두 합산) ──────────────────
+steps       → STEPS 합계           (중복 구간은 Galaxy 우선)
+distance    → WORKOUT 거리 합계     (양쪽 운동 세션 전체)
+calories    → ACTIVE_ENERGY_BURNED 합계  (중복 구간은 Galaxy 우선)
+heartRate   → HEART_RATE 전체 평균  (중복 구간은 Galaxy 우선)
+workouts    → WORKOUT 세션 전체     (양쪽 기기 운동 기록 모두 표시, 출처 명시)
 
-// ── Galaxy Watch 전용 (해당 기기 데이터만 사용) ─────────────────
+// ── Galaxy Watch 전용 ────────────────────────────────────────
 sleep       → SLEEP_ASLEEP + SLEEP_DEEP + SLEEP_REM
 spo2        → BLOOD_OXYGEN 최근값
 
-// ── COROS 전용 (해당 기기 데이터만 사용) ────────────────────────
-pace        → WORKOUT 평균 페이스  (COROS 러닝 세션 기준)
-vo2max      → VO2MAX 최근값        (health 12.2.1 미지원 시 "-" 표시)
+// ── COROS 전용 ──────────────────────────────────────────────
+pace        → WORKOUT 평균 페이스   (COROS 러닝 세션 기준)
+vo2max      → VO2MAX 최근값         (health 12.2.1 미지원 시 "-" 표시)
 ```
 
 ---
