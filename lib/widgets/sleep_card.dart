@@ -33,6 +33,8 @@ class SleepCard extends StatelessWidget {
       return m > 0 ? '${h}h ${m}m' : '${h}h';
     }
 
+    final s = sleep!;
+
     return Card(
       elevation: 0,
       color: Colors.white,
@@ -60,9 +62,9 @@ class SleepCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _stat('총 수면', fmt(sleep!.total), Colors.indigo),
-                _stat('깊은잠', fmt(sleep!.deep), Colors.blue),
-                _stat('REM', fmt(sleep!.rem), Colors.teal),
+                _stat('총 수면', fmt(s.total), Colors.indigo),
+                _stat('깊은잠', fmt(s.deep), Colors.blue),
+                _stat('REM', fmt(s.rem), Colors.teal),
               ],
             ),
           ],

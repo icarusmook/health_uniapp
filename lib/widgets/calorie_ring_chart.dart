@@ -35,6 +35,7 @@ class CalorieRingChart extends StatelessWidget {
           showTitle: false,
         ),
       PieChartSectionData(
+        // 칼로리가 0이면 전체를 회색으로 채워 빈 차트 방지
         value: remaining > 0 ? remaining : (total == 0 ? goalCalories : 0),
         color: Colors.grey.shade200,
         radius: 22,
