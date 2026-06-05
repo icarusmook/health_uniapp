@@ -110,7 +110,7 @@ class _HealthCheckScreenState extends State<HealthCheckScreen> {
         content: const Text('이 앱은 Android Health Connect가 필요합니다.\nPlay Store에서 설치해 주세요.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () { if (context.mounted) Navigator.pop(context); },
             child: const Text('취소'),
           ),
           FilledButton(
