@@ -19,6 +19,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
   Map<int, List<WorkoutSession>> _weekWorkouts = {};
   late TabController _tabController;
   int _filterIndex = 0; // 0=전체, 1=Galaxy, 2=COROS
+  List<WorkoutSession> _filtered = []; // 필터 결과 캐시 (build마다 재생성 방지)
 
   @override
   void initState() {
@@ -26,7 +27,10 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     _tabController = TabController(length: 3, vsync: this)
       ..addListener(() {
         if (!_tabController.indexIsChanging) {
-          setState(() => _filterIndex = _tabController.index);
+          setState(() {
+            _filterIndex = _tabController.index;
+            _applyFilter(); // 탭 변경 시 필터 캐시 갱신
+          });
         }
       });
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
@@ -39,6 +43,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() => _loading = true);
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
@@ -48,14 +53,19 @@ class _WorkoutScreenState extends State<WorkoutScreen>
       _todayWorkouts = summary.workouts;
       _weekWorkouts  = week;
       _loading       = false;
+      _applyFilter(); // 데이터 로드 후 필터 캐시 갱신
     });
   }
 
-  List<WorkoutSession> get _filtered {
+  // 필터 인덱스에 따라 _filtered 캐시를 갱신 (build마다 List 재생성 방지)
+  void _applyFilter() {
     switch (_filterIndex) {
-      case 1:  return _todayWorkouts.where((w) => w.deviceName == 'Galaxy Watch').toList();
-      case 2:  return _todayWorkouts.where((w) => w.deviceName == 'COROS').toList();
-      default: return _todayWorkouts;
+      case 1:
+        _filtered = _todayWorkouts.where((w) => w.deviceName == 'Galaxy Watch').toList();
+      case 2:
+        _filtered = _todayWorkouts.where((w) => w.deviceName == 'COROS').toList();
+      default:
+        _filtered = List.of(_todayWorkouts);
     }
   }
 
