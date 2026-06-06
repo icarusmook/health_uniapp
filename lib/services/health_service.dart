@@ -169,10 +169,14 @@ class HealthService {
   TodaySummary aggregateToday(List<HealthRecord> records) {
     final d = deduplicateByPriority(records);
 
-    // 총 걸음수 합산
-    final steps = d
-        .where((r) => r.type == HealthDataType.STEPS)
+    // 기기별 걸음수 및 합계
+    final galaxySteps = d
+        .where((r) => r.type == HealthDataType.STEPS && r.deviceName == 'Galaxy Watch')
         .fold(0, (s, r) => s + r.value.toInt());
+    final corosSteps = d
+        .where((r) => r.type == HealthDataType.STEPS && r.deviceName == 'COROS')
+        .fold(0, (s, r) => s + r.value.toInt());
+    final steps = galaxySteps + corosSteps;
 
     // 총 활동 칼로리 합산
     final calories = d
@@ -206,11 +210,16 @@ class HealthService {
           )
         : null;
 
-    // DISTANCE_DELTA는 미터 단위 → 킬로미터로 변환
-    final distanceKm = d
-            .where((r) => r.type == HealthDataType.DISTANCE_DELTA)
+    // 기기별 거리 (미터 → 킬로미터) 및 합계
+    final galaxyDistKm = d
+            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && r.deviceName == 'Galaxy Watch')
             .fold(0.0, (s, r) => s + r.value) /
         1000;
+    final corosDistKm = d
+            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && r.deviceName == 'COROS')
+            .fold(0.0, (s, r) => s + r.value) /
+        1000;
+    final distanceKm = galaxyDistKm + corosDistKm;
 
     // WORKOUT 레코드별 동일 시간대 내 거리·칼로리·심박 매핑
     final workoutRecords = d.where((r) => r.type == HealthDataType.WORKOUT).toList();
@@ -244,35 +253,38 @@ class HealthService {
     }).toList();
 
     return TodaySummary(
-      steps:        steps,
-      distanceKm:   distanceKm,
-      calories:     calories,
-      avgHeartRate: avgHr,
-      spo2:         spo2,
-      sleep:        sleep,
-      workouts:     workouts,
+      steps:            steps,
+      galaxySteps:      galaxySteps,
+      corosSteps:       corosSteps,
+      distanceKm:       distanceKm,
+      galaxyDistanceKm: galaxyDistKm,
+      corosDistanceKm:  corosDistKm,
+      calories:         calories,
+      avgHeartRate:     avgHr,
+      spo2:             spo2,
+      sleep:            sleep,
+      workouts:         workouts,
     );
   }
 
-  /// 이번 주(월~일) 요일별 운동 세션 맵 반환 (weekday 1=월 ~ 7=일)
+  /// 최근 7일 일별 운동 세션 맵 반환 (key: 0=6일전 ~ 6=오늘)
   Future<Map<int, List<WorkoutSession>>> fetchWeekWorkouts() async {
     try {
-      final now    = DateTime.now();
-      // 이번 주 월요일 00:00 계산 (weekday: 1=월, 7=일)
-      final monday = DateTime(now.year, now.month, now.day)
-          .subtract(Duration(days: now.weekday - 1));
+      final now      = DateTime.now();
+      final startDay = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 6)); // 7일 전 자정
 
       final points = await _health.getHealthDataFromTypes(
-        startTime: monday,
+        startTime: startDay,
         endTime:   now,
         types:     _types,
       );
       final records = points.map(_toHealthRecord).toList();
 
-      // 요일별로 분리해 각 날의 운동 세션 집계
+      // 일별로 분리해 각 날의 운동 세션 집계 (0=6일 전, 6=오늘)
       final result = <int, List<WorkoutSession>>{};
-      for (int d = 1; d <= 7; d++) {
-        final dayStart = monday.add(Duration(days: d - 1));
+      for (int d = 0; d <= 6; d++) {
+        final dayStart = startDay.add(Duration(days: d));
         final dayEnd   = dayStart.add(const Duration(days: 1));
         final dayRecs  = records
             .where((r) => !r.dateFrom.isBefore(dayStart) && r.dateFrom.isBefore(dayEnd))
@@ -327,6 +339,21 @@ class HealthService {
         label:  '심박 측정',
         device: r.deviceName,
         data:   {'bpm': r.value.toInt()},
+      ));
+    }
+
+    // SpO2 이벤트 — 시간당 마지막 1건만 (표시 밀도 조절, 심박수와 동일 방식)
+    final spo2ByHour = <String, HealthRecord>{};
+    for (final r in sorted.where((r) => r.type == HealthDataType.BLOOD_OXYGEN)) {
+      spo2ByHour['${r.dateFrom.day}:${r.dateFrom.hour}'] = r;
+    }
+    for (final r in spo2ByHour.values) {
+      events.add(TimelineEvent(
+        time:   r.dateFrom,
+        type:   TimelineEventType.spo2,
+        label:  'SpO2 측정',
+        device: r.deviceName,
+        data:   {'pct': r.value.toStringAsFixed(0)},
       ));
     }
 

@@ -120,8 +120,8 @@ class TimelineEventTile extends StatelessWidget {
         // 심박수: 기기 + bpm 값
         return '● ${event.device} · ${event.data['bpm']} bpm';
       case TimelineEventType.spo2:
-        // SpO2: 기기명만 표시
-        return '● ${event.device}';
+        // SpO2: 기기 + 측정값
+        return '● ${event.device} · ${event.data['pct']}%';
     }
   }
 }

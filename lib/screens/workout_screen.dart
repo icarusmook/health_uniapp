@@ -109,7 +109,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('이번 주 운동 시간',
+                          const Text('최근 7일 운동 시간',
                               style: TextStyle(fontSize: 12, color: Colors.grey)),
                           const SizedBox(height: 12),
                           WeeklyBarChart(weekData: _weekWorkouts),

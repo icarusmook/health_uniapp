@@ -16,7 +16,8 @@ class TimelineScreen extends StatefulWidget {
 class _TimelineScreenState extends State<TimelineScreen> {
   bool _loading = true;
   List<HealthRecord> _records = [];
-  List<TimelineEvent> _events = [];
+  List<TimelineEvent> _activityEvents = [];   // 운동·수면·워치교체 이벤트
+  List<TimelineEvent> _measurementEvents = []; // 심박·SpO2 측정 이벤트
 
   @override
   void initState() {
@@ -30,11 +31,24 @@ class _TimelineScreenState extends State<TimelineScreen> {
     await widget.service.requestPermissions();
     final records = await widget.service.fetchTodayData();
     final events  = widget.service.buildTimeline(records);
+
+    // 운동 관련: 수면·운동·워치교체 / 측정: 심박·SpO2
+    const activityTypes = {
+      TimelineEventType.sleep,
+      TimelineEventType.workout,
+      TimelineEventType.watchSwap,
+    };
+    const measureTypes = {
+      TimelineEventType.heartRate,
+      TimelineEventType.spo2,
+    };
+
     if (!mounted) return;
     setState(() {
-      _records = records;
-      _events  = events;
-      _loading = false;
+      _records           = records;
+      _activityEvents    = events.where((e) => activityTypes.contains(e.type)).toList();
+      _measurementEvents = events.where((e) => measureTypes.contains(e.type)).toList();
+      _loading           = false;
     });
   }
 
@@ -60,39 +74,19 @@ class _TimelineScreenState extends State<TimelineScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  // 타임라인 이벤트 목록
-                  Card(
-                    elevation: 0,
-                    color: Theme.of(context).colorScheme.surface,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('시간순 활동',
-                              style: TextStyle(fontSize: 12, color: Colors.grey)),
-                          const SizedBox(height: 12),
-                          if (_events.isEmpty)
-                            const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text('활동 기록이 없습니다.',
-                                    style: TextStyle(color: Colors.grey)),
-                              ),
-                            )
-                          else
-                            ...[
-                              for (int i = 0; i < _events.length; i++)
-                                TimelineEventTile(
-                                  event: _events[i],
-                                  isLast: i == _events.length - 1,
-                                ),
-                            ],
-                        ],
-                      ),
-                    ),
+                  // 운동 기록 섹션 — 수면·운동 세션·워치교체
+                  _TimelineCard(
+                    title: '운동 기록',
+                    events: _activityEvents,
+                    emptyText: '운동 기록이 없습니다.',
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 측정 데이터 섹션 — 심박수·SpO2
+                  _TimelineCard(
+                    title: '측정 데이터',
+                    events: _measurementEvents,
+                    emptyText: '측정 데이터가 없습니다.',
                   ),
                   const SizedBox(height: 16),
 
@@ -120,6 +114,52 @@ class _TimelineScreenState extends State<TimelineScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+// 섹션 카드 — 제목 + 이벤트 목록
+class _TimelineCard extends StatelessWidget {
+  final String title;
+  final List<TimelineEvent> events;
+  final String emptyText;
+
+  const _TimelineCard({
+    required this.title,
+    required this.events,
+    required this.emptyText,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            const SizedBox(height: 12),
+            if (events.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(emptyText,
+                      style: const TextStyle(color: Colors.grey)),
+                ),
+              )
+            else
+              for (int i = 0; i < events.length; i++)
+                TimelineEventTile(
+                  event: events[i],
+                  isLast: i == events.length - 1,
+                ),
+          ],
+        ),
+      ),
     );
   }
 }

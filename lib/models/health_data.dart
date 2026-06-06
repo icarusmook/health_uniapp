@@ -19,9 +19,11 @@ class HealthRecord {
   });
 
   /// sourceApp 패키지명으로 기기 이름 판별
+  /// Samsung Health 패키지: com.sec.android.app.shealth 또는 com.samsung.health
   String get deviceName {
-    if (sourceApp.toLowerCase().contains('samsung')) return 'Galaxy Watch';
-    if (sourceApp.toLowerCase().contains('coros')) return 'COROS';
+    final src = sourceApp.toLowerCase();
+    if (src.contains('samsung') || src.contains('shealth')) return 'Galaxy Watch';
+    if (src.contains('coros')) return 'COROS';
     return sourceApp;
   }
 

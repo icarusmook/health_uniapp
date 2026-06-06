@@ -5,6 +5,7 @@ import '../services/health_service.dart';
 import '../models/aggregated_data.dart';
 import '../widgets/device_legend.dart';
 import '../widgets/metric_card.dart';
+import '../widgets/split_metric_card.dart';
 import '../widgets/calorie_ring_chart.dart';
 import '../widgets/sleep_card.dart';
 
@@ -104,44 +105,51 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // 4개 핵심 지표 그리드 — 걸음수/거리/심박/페이스
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
-                    childAspectRatio: 1.2,
+                  // 걸음수 — Galaxy/COROS 분리 + 합계
+                  SplitMetricCard(
+                    icon: Icons.directions_walk,
+                    label: '걸음수',
+                    totalValue: _summary.steps.toString(),
+                    unit: 'steps',
+                    galaxyValue: _summary.galaxySteps.toString(),
+                    corosValue: _summary.corosSteps.toString(),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // 운동거리 — Galaxy/COROS 분리 + 합계
+                  SplitMetricCard(
+                    icon: Icons.route,
+                    label: '운동거리',
+                    totalValue: _summary.distanceKm.toStringAsFixed(1),
+                    unit: 'km',
+                    galaxyValue: '${_summary.galaxyDistanceKm.toStringAsFixed(1)} km',
+                    corosValue: '${_summary.corosDistanceKm.toStringAsFixed(1)} km',
+                  ),
+                  const SizedBox(height: 8),
+
+                  // 평균심박 + 페이스 2열 그리드
+                  Row(
                     children: [
-                      MetricCard(
-                        icon: Icons.directions_walk,
-                        label: '걸음수',
-                        value: _summary.steps.toString(),
-                        unit: 'steps',
-                        deviceColor: const Color(0xFF378ADD),
+                      Expanded(
+                        child: MetricCard(
+                          icon: Icons.favorite,
+                          label: '평균심박',
+                          value: _summary.avgHeartRate > 0
+                              ? _summary.avgHeartRate.toStringAsFixed(0)
+                              : '—',
+                          unit: 'bpm',
+                          deviceColor: const Color(0xFF378ADD),
+                        ),
                       ),
-                      MetricCard(
-                        icon: Icons.route,
-                        label: '운동거리',
-                        value: _summary.distanceKm.toStringAsFixed(1),
-                        unit: 'km',
-                        deviceColor: const Color(0xFF1D9E75),
-                      ),
-                      MetricCard(
-                        icon: Icons.favorite,
-                        label: '평균심박',
-                        value: _summary.avgHeartRate > 0
-                            ? _summary.avgHeartRate.toStringAsFixed(0)
-                            : '—',
-                        unit: 'bpm',
-                        deviceColor: const Color(0xFF378ADD),
-                      ),
-                      MetricCard(
-                        icon: Icons.speed,
-                        label: '페이스',
-                        value: _summary.avgPace,
-                        unit: '/km',
-                        deviceColor: const Color(0xFF1D9E75),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: MetricCard(
+                          icon: Icons.speed,
+                          label: '페이스',
+                          value: _summary.avgPace,
+                          unit: '/km',
+                          deviceColor: const Color(0xFF1D9E75),
+                        ),
                       ),
                     ],
                   ),

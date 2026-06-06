@@ -52,8 +52,12 @@ class WorkoutSession {
 // ── 오늘 전체 요약 (홈 화면용) ─────────────────────────────────────
 
 class TodaySummary {
-  final int steps;              // 총 걸음수 (Galaxy Watch 주)
-  final double distanceKm;      // 총 이동 거리 (km)
+  final int steps;              // 총 걸음수 합계
+  final int galaxySteps;        // Galaxy Watch 걸음수
+  final int corosSteps;         // COROS 걸음수
+  final double distanceKm;      // 총 이동 거리 합계 (km)
+  final double galaxyDistanceKm; // Galaxy Watch 거리 (km)
+  final double corosDistanceKm;  // COROS 거리 (km)
   final double calories;        // 총 소모 칼로리 (kcal)
   final double avgHeartRate;    // 평균 심박수 (bpm)
   final double spo2;            // 혈중산소포화도 % (Galaxy Watch 주)
@@ -62,7 +66,11 @@ class TodaySummary {
 
   const TodaySummary({
     this.steps = 0,
+    this.galaxySteps = 0,
+    this.corosSteps = 0,
     this.distanceKm = 0,
+    this.galaxyDistanceKm = 0,
+    this.corosDistanceKm = 0,
     this.calories = 0,
     this.avgHeartRate = 0,
     this.spo2 = 0,
