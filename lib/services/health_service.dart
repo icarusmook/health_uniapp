@@ -74,7 +74,30 @@ class HealthService {
       );
 
       // HealthDataPoint 리스트 → HealthRecord 리스트로 변환
-      return points.map(_toHealthRecord).toList();
+      final records = points.map(_toHealthRecord).toList();
+
+      // DEBUG: sourceApp 종류 확인 (ASCII 전용 출력으로 인코딩 깨짐 방지)
+      if (kDebugMode) {
+        final byType = <String, Set<String>>{};
+        for (final r in records) {
+          byType.putIfAbsent(r.type.name, () => {}).add(r.sourceApp);
+        }
+        for (final e in byType.entries) {
+          final cnt = records.where((r) => r.type.name == e.key).length;
+          debugPrint('[SRC] ${e.key}($cnt): ${e.value.join(' | ')}');
+        }
+        // WORKOUT sourceApp 별도 출력 (기기 구분 확인용)
+        for (final r in records.where((r) => r.type == HealthDataType.WORKOUT)) {
+          debugPrint('[WRK] src=${r.sourceApp} dev=${r.deviceName}');
+        }
+        // STEPS 첫 레코드 sourceApp 출력
+        final firstStep = records.where((r) => r.type == HealthDataType.STEPS).firstOrNull;
+        if (firstStep != null) {
+          debugPrint('[STP] src=${firstStep.sourceApp} dev=${firstStep.deviceName}');
+        }
+      }
+
+      return records;
     } catch (e) {
       // Health Connect 크래시 또는 권한 취소 시 조용히 빈 목록 반환
       debugPrint('[HealthService] fetchTodayData 오류: $e');
@@ -95,7 +118,8 @@ class HealthService {
       unit: p.unit.name, // HealthDataUnit enum → String 변환
       dateFrom: p.dateFrom,
       dateTo: p.dateTo,
-      sourceApp: p.sourceId, // 출처 앱 패키지명 (Samsung Health, COROS 구분용)
+      // health 12.x: source_id는 항상 "" — 실제 패키지명은 sourceName에 있음
+      sourceApp: p.sourceName,
     );
   }
 
@@ -115,7 +139,8 @@ class HealthService {
     final records = await fetchTodayData();
     final result = <String, Set<String>>{};
     for (final r in records) {
-      result.putIfAbsent(r.type.name, () => <String>{}).add(r.sourceApp);
+      result.putIfAbsent(r.type.name, () => <String>{})
+          .add('${r.sourceApp} → ${r.deviceName}');
     }
     return result;
   }
@@ -202,10 +227,15 @@ class HealthService {
         .where((r) => r.type == HealthDataType.STEPS && isCorosDevice(r.deviceName))
         .fold(0, (s, r) => s + r.value.toInt());
 
-    // 총 활동 칼로리 합산
-    final calories = d
+    // 활동 칼로리 — ACTIVE_ENERGY_BURNED 우선, 없으면 TOTAL_CALORIES_BURNED 사용
+    var calories = d
         .where((r) => r.type == HealthDataType.ACTIVE_ENERGY_BURNED)
         .fold(0.0, (s, r) => s + r.value);
+    if (calories == 0) {
+      calories = d
+          .where((r) => r.type == HealthDataType.TOTAL_CALORIES_BURNED)
+          .fold(0.0, (s, r) => s + r.value);
+    }
 
     // 평균 심박수 계산
     final hrList = d.where((r) => r.type == HealthDataType.HEART_RATE).toList();
@@ -280,7 +310,7 @@ class HealthService {
       );
     }).toList();
 
-    return TodaySummary(
+    final summary = TodaySummary(
       steps:            steps,
       galaxySteps:      galaxySteps,
       corosSteps:       corosSteps,
@@ -293,6 +323,16 @@ class HealthService {
       sleep:            sleep,
       workouts:         workouts,
     );
+
+    // DEBUG: 집계 결과 로그
+    if (kDebugMode) {
+      debugPrint('[AGG] 걸음수=$steps (Galaxy=$galaxySteps, COROS=$corosSteps)');
+      debugPrint('[AGG] 거리=${distanceKm.toStringAsFixed(2)}km (G=${galaxyDistKm.toStringAsFixed(2)}, C=${corosDistKm.toStringAsFixed(2)})');
+      debugPrint('[AGG] 칼로리=${calories.toStringAsFixed(0)}kcal, 심박=${avgHr.toStringAsFixed(0)}bpm, SpO2=${spo2.toStringAsFixed(0)}%');
+      debugPrint('[AGG] 운동=${workouts.length}건: ${workouts.map((w) => '${w.displayDeviceName}/${w.name}').join(', ')}');
+    }
+
+    return summary;
   }
 
   /// 최근 7일 일별 운동 세션 맵 반환 (key: 0=6일전 ~ 6=오늘)

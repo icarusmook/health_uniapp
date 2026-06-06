@@ -54,19 +54,24 @@ lib/
 │   ├── health_data.dart             # HealthRecord (raw 레코드)
 │   └── aggregated_data.dart        # TodaySummary, WorkoutSession, SleepSummary,
 │                                    #   TimelineEvent, 운동명 헬퍼
+│                                    #   + WorkoutSession.isGalaxyWatch/isCoros/displayDeviceName
+│                                    #   + TodaySummary.galaxySteps/corosSteps/galaxyDistanceKm/corosDistanceKm
 ├── services/
 │   └── health_service.dart         # Health Connect 연동 전담 (싱글톤)
+│                                    #   + isGalaxyDevice/isCorosDevice 정적 헬퍼
+│                                    #   + fetchDebugSourceApps (설정 화면용)
 ├── screens/
-│   ├── home_screen.dart            # 화면1: 오늘 요약
-│   ├── workout_screen.dart         # 화면2: 운동 기록
-│   ├── timeline_screen.dart        # 화면3: 하루 타임라인
-│   └── settings_screen.dart        # 화면4: 설정 (Phase 4 예정)
+│   ├── home_screen.dart            # 화면1: 오늘 요약 (기기별 걸음수·거리 분리 표시)
+│   ├── workout_screen.dart         # 화면2: 운동 기록 (일별 막대그래프, 기기 필터 수정)
+│   ├── timeline_screen.dart        # 화면3: 하루 타임라인 (운동/측정 섹션 분리, 접기)
+│   └── settings_screen.dart        # 화면4: 설정 (데이터 소스 확인 기능)
 └── widgets/
     ├── device_legend.dart           # 기기 출처 범례 (파란점/초록점)
     ├── metric_card.dart             # 지표 카드 (걸음수·거리·심박·페이스)
+    ├── split_metric_card.dart       # 기기별 분리 지표 카드 (합계 + Galaxy/COROS 분리)
     ├── calorie_ring_chart.dart      # 칼로리 도넛 링 차트
     ├── sleep_card.dart              # 수면 카드
-    ├── weekly_bar_chart.dart        # 주간 운동 막대 차트
+    ├── weekly_bar_chart.dart        # 일별 운동 막대 차트 (key 0=6일전~6=오늘)
     ├── workout_card.dart            # 운동 세션 카드
     ├── donut_timeline_chart.dart    # 24시간 도넛 차트
     └── timeline_event_tile.dart     # 타임라인 이벤트 타일
@@ -214,10 +219,11 @@ String buildExerciseName(DateTime start, int type)
 
 | 파일 | 설명 |
 |------|------|
-| `home_screen.dart` | 칼로리 링차트, 4개 지표 그리드, 수면 카드, SpO2/VO2Max |
-| `workout_screen.dart` | 탭 필터(전체/Galaxy/COROS), 주간 막대그래프, 오늘 운동 목록 |
-| `timeline_screen.dart` | 시간순 이벤트 목록, 24시간 도넛 차트 |
-| `settings_screen.dart` | 플레이스홀더 (Phase 4 예정) |
+| `home_screen.dart` | 칼로리 링차트(기기별 색 분리), SplitMetricCard(걸음수·거리 합계+기기별), 수면 카드, SpO2 |
+| `workout_screen.dart` | 탭 필터(전체/Galaxy/COROS), 일별 막대그래프(최근 7일), 오늘 운동 목록 |
+| `timeline_screen.dart` | 운동 섹션·측정 섹션 분리, 섹션 접기/펼치기, 24시간 도넛 차트 |
+| `settings_screen.dart` | 데이터 소스 확인(타입별 sourceApp + Galaxy/COROS/미식별 뱃지) |
+| `split_metric_card.dart` | 좌: 합계(큰 폰트), 우: Galaxy(파란)/COROS(초록) 각각 표시하는 분리형 지표 카드 |
 
 ### 트러블슈팅
 
@@ -367,6 +373,79 @@ String buildExerciseName(DateTime start, int type)
   });
   ```
 
+#### T3-13. health 12.x `sourceId` 항상 빈 문자열 — 기기 판별 전면 실패 (가장 중요)
+- **증상**: 모든 기기별 집계(걸음수 Galaxy/COROS, 칼로리, 운동 필터)가 0 또는 빈 목록
+- **원인**: `health` 패키지 12.x Android 구현(`HealthPlugin.kt`)에서 `source_id`는 항상 `""`로 하드코딩되어 있음. 실제 패키지명은 `source_name`에 있음.
+  ```kotlin
+  // HealthPlugin.kt (health-12.2.1)
+  "source_id"   to "",                                     // 항상 빈 문자열
+  "source_name" to metadata.dataOrigin.packageName,       // 실제 패키지명
+  ```
+- **해결**: `_toHealthRecord()`에서 `p.sourceId` → `p.sourceName` 으로 변경
+  ```dart
+  // 변경 전 (잘못됨 — 항상 "" 반환)
+  sourceApp: p.sourceId,
+
+  // 변경 후 (정상 — 실제 패키지명)
+  sourceApp: p.sourceName,
+  ```
+- **교훈**: `health` 패키지 업그레이드 시 `HealthPlugin.kt`의 `source_id`/`source_name` 매핑을 반드시 확인할 것. API 문서만으로는 확인 불가 — 소스 직접 검사 필요.
+
+#### T3-14. `ACTIVE_ENERGY_BURNED` 레코드 없음 → 칼로리 항상 0
+- **증상**: 홈 화면 칼로리 링차트에 0 표시
+- **원인**: 일부 기기/앱은 `ACTIVE_ENERGY_BURNED` 대신 `TOTAL_CALORIES_BURNED`에만 기록
+- **해결**: `aggregateToday()`에 폴백 로직 추가
+  ```dart
+  var calories = d
+      .where((r) => r.type == HealthDataType.ACTIVE_ENERGY_BURNED)
+      .fold(0.0, (s, r) => s + r.value);
+  if (calories == 0) {
+    // ACTIVE_ENERGY_BURNED 레코드가 없으면 TOTAL_CALORIES_BURNED로 폴백
+    calories = d
+        .where((r) => r.type == HealthDataType.TOTAL_CALORIES_BURNED)
+        .fold(0.0, (s, r) => s + r.value);
+  }
+  ```
+- **교훈**: Health Connect 칼로리 데이터는 기기·앱마다 기록 타입이 다름. 두 타입 모두 항상 시도할 것.
+
+#### T3-15. 기기별 분리 걸음수·거리가 0 — total도 0이 되는 버그
+- **증상**: `galaxySteps + corosSteps`로 total을 계산했더니 둘 다 0일 때 total도 0
+- **원인**: T3-13 수정 이전에 deviceName 패턴 매칭이 실패하면 `galaxySteps=0`, `corosSteps=0` → 합산도 0
+- **해결**: total은 기기 판별 없이 모든 STEPS/DISTANCE_DELTA 레코드를 합산. 기기별은 표시용 별도 계산.
+  ```dart
+  // total — 기기 미식별 레코드 포함 (deviceName 매칭 실패 시 0 방지)
+  final steps = d
+      .where((r) => r.type == HealthDataType.STEPS)
+      .fold(0, (s, r) => s + r.value.toInt());
+
+  // 기기별 — 표시용 (미식별 기기는 합산 안 됨)
+  final galaxySteps = d
+      .where((r) => r.type == HealthDataType.STEPS && isGalaxyDevice(r.deviceName))
+      .fold(0, (s, r) => s + r.value.toInt());
+  ```
+- **교훈**: UI 표시용 기기별 분리와 서비스 집계용 total은 항상 별도 경로로 계산할 것. total을 기기별 합으로 계산하면 미식별 기기 데이터가 유실됨.
+
+#### T3-16. 운동탭 기기별 필터 — 빈 목록 반환
+- **증상**: Galaxy / COROS 탭 선택 시 운동 세션이 0건으로 표시
+- **원인**: 필터 조건 `w.deviceName == 'Galaxy Watch'`처럼 표시용 문자열과 하드 매칭. T3-13 이전에는 deviceName이 원시 패키지명이어서 불일치.
+- **해결**: `WorkoutSession`에 `isGalaxyWatch`, `isCoros` getter 추가. 필터에서 패턴 매칭 사용.
+  ```dart
+  // aggregated_data.dart — WorkoutSession
+  bool get isGalaxyWatch {
+    final n = deviceName.toLowerCase();
+    return n == 'galaxy watch' || n.contains('samsung') || n.contains('shealth');
+  }
+  bool get isCoros {
+    final n = deviceName.toLowerCase();
+    return n == 'coros' || n.contains('coros');
+  }
+
+  // workout_screen.dart
+  case 1: _filtered = _todayWorkouts.where((w) => w.isGalaxyWatch).toList();
+  case 2: _filtered = _todayWorkouts.where((w) => w.isCoros).toList();
+  ```
+- **교훈**: 기기 판별은 항상 패턴 매칭(contains)으로. 표시용 한글 문자열이나 고정 패키지명 하드 매칭은 brittle함.
+
 ---
 
 ## 데이터 흐름 (전체)
@@ -494,14 +573,32 @@ Future<void> _load() async {
 ### 3. HealthRecord.deviceName 판별 로직
 
 ```dart
+// health_data.dart
 String get deviceName {
-  if (sourceApp.toLowerCase().contains('samsung')) return 'Galaxy Watch';
-  if (sourceApp.toLowerCase().contains('coros')) return 'COROS';
+  final src = sourceApp.toLowerCase();
+  if (src.contains('samsung') || src.contains('shealth')) return 'Galaxy Watch';
+  if (src.contains('coros')) return 'COROS';
   return sourceApp;
 }
 ```
 
-`sourceApp`은 Health Connect의 `sourceId` (앱 패키지명). 삼성헬스는 `com.samsung.*` 형태.
+`sourceApp`은 `p.sourceName` (Health Connect `metadata.dataOrigin.packageName`).
+삼성헬스: `com.sec.android.app.shealth`, COROS: `com.coros.*` 형태.
+
+> **주의**: `p.sourceId`는 health 12.x Android에서 항상 `""` → 반드시 `p.sourceName` 사용 (T3-13 참고)
+
+기기 판별이 필요한 곳에서는 `HealthService.isGalaxyDevice()` / `HealthService.isCorosDevice()` 정적 헬퍼 사용:
+```dart
+// health_service.dart
+static bool isGalaxyDevice(String deviceName) {
+  final n = deviceName.toLowerCase();
+  return n == 'galaxy watch' || n.contains('samsung') || n.contains('shealth');
+}
+static bool isCorosDevice(String deviceName) {
+  final n = deviceName.toLowerCase();
+  return n == 'coros' || n.contains('coros');
+}
+```
 
 ### 4. CustomPainter 성능 규칙
 
