@@ -6,7 +6,7 @@ import '../models/aggregated_data.dart';
 import '../widgets/device_legend.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/split_metric_card.dart';
-import '../widgets/calorie_ring_chart.dart';
+import '../widgets/calorie_donut_chart.dart';
 import '../widgets/sleep_card.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -109,11 +109,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   const DeviceLegend(),
                   const SizedBox(height: 16),
 
-                  // 칼로리 도넛 링 차트 — Galaxy + COROS 합산
-                  Center(
-                    child: CalorieRingChart(
-                      galaxyCalories: _galaxyCalories,
-                      corosCalories: _corosCalories,
+                  // 칼로리 도넛 차트 — 24시간 시계 위 운동 세션 호 표시
+                  Card(
+                    elevation: 0,
+                    color: Theme.of(context).colorScheme.surface,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: CalorieDonutChart(
+                        workouts: _summary.workouts,
+                        totalCalories: _galaxyCalories + _corosCalories,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
