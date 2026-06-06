@@ -45,6 +45,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
   Future<void> _load() async {
     if (!mounted) return;
     setState(() => _loading = true);
+    await widget.service.checkPermissions();
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
     final week    = await widget.service.fetchWeekWorkouts();

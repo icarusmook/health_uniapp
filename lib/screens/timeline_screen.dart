@@ -27,6 +27,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
   Future<void> _load() async {
     if (!mounted) return;
     setState(() => _loading = true);
+    await widget.service.checkPermissions();
     final records = await widget.service.fetchTodayData();
     final events  = widget.service.buildTimeline(records);
     if (!mounted) return;
