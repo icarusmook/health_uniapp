@@ -106,21 +106,55 @@ class HealthService {
   }
 
   /// HealthDataPoint → HealthRecord 변환
-  /// NumericHealthValue 타입인 경우에만 numericValue 추출, 아니면 0.0
+  /// - NumericHealthValue: numericValue 추출
+  /// - WorkoutHealthValue: 운동 타입 코드 + 내장 칼로리/거리 추출
   HealthRecord _toHealthRecord(HealthDataPoint p) {
-    final value = p.value is NumericHealthValue
-        ? (p.value as NumericHealthValue).numericValue.toDouble()
-        : 0.0;
+    double value = 0.0;
+    double workoutCalories = 0.0;
+    double workoutDistanceM = 0.0;
+
+    if (p.value is NumericHealthValue) {
+      value = (p.value as NumericHealthValue).numericValue.toDouble();
+    } else if (p.value is WorkoutHealthValue) {
+      final w = p.value as WorkoutHealthValue;
+      // HealthWorkoutActivityType → Health Connect 정수 코드로 역변환
+      value = _workoutTypeToCode(w.workoutActivityType).toDouble();
+      // WorkoutHealthValue에 내장된 칼로리·거리 추출 (없으면 0 → 시간 창 집계로 폴백)
+      workoutCalories = (w.totalEnergyBurned ?? 0).toDouble();
+      workoutDistanceM = (w.totalDistance ?? 0).toDouble();
+    }
 
     return HealthRecord(
       type: p.type,
       value: value,
-      unit: p.unit.name, // HealthDataUnit enum → String 변환
+      unit: p.unit.name,
       dateFrom: p.dateFrom,
       dateTo: p.dateTo,
       // health 12.x: source_id는 항상 "" — 실제 패키지명은 sourceName에 있음
       sourceApp: p.sourceName,
+      workoutCalories: workoutCalories,
+      workoutDistanceM: workoutDistanceM,
     );
+  }
+
+  /// HealthWorkoutActivityType enum → Health Connect 정수 코드 (ExerciseSessionRecord.EXERCISE_TYPE_*)
+  static int _workoutTypeToCode(HealthWorkoutActivityType type) {
+    switch (type) {
+      case HealthWorkoutActivityType.BIKING:
+        return 8;
+      case HealthWorkoutActivityType.HIKING:
+        return 37;
+      case HealthWorkoutActivityType.RUNNING:
+        return 56;
+      case HealthWorkoutActivityType.SWIMMING_OPEN_WATER:
+        return 74;
+      case HealthWorkoutActivityType.STRENGTH_TRAINING:
+        return 80;
+      case HealthWorkoutActivityType.WALKING:
+        return 79;
+      default:
+        return 0;
+    }
   }
 
   // 기기명 패턴 판별 헬퍼 — deviceName이 원시 패키지명일 때도 처리 (외부에서도 사용 가능)
@@ -227,13 +261,14 @@ class HealthService {
         .where((r) => r.type == HealthDataType.STEPS && isCorosDevice(r.deviceName))
         .fold(0, (s, r) => s + r.value.toInt());
 
-    // 활동 칼로리 — ACTIVE_ENERGY_BURNED 우선, 없으면 TOTAL_CALORIES_BURNED 사용
+    // 칼로리 — 삼성헬스는 TOTAL_CALORIES_BURNED에 기록하므로 우선 사용
+    // TOTAL_CALORIES_BURNED가 없는 기기(일부 COROS 등)는 ACTIVE_ENERGY_BURNED로 폴백
     var calories = d
-        .where((r) => r.type == HealthDataType.ACTIVE_ENERGY_BURNED)
+        .where((r) => r.type == HealthDataType.TOTAL_CALORIES_BURNED)
         .fold(0.0, (s, r) => s + r.value);
     if (calories == 0) {
       calories = d
-          .where((r) => r.type == HealthDataType.TOTAL_CALORIES_BURNED)
+          .where((r) => r.type == HealthDataType.ACTIVE_ENERGY_BURNED)
           .fold(0.0, (s, r) => s + r.value);
     }
 
@@ -279,7 +314,8 @@ class HealthService {
             .fold(0.0, (s, r) => s + r.value) /
         1000;
 
-    // WORKOUT 레코드별 동일 시간대 내 거리·칼로리·심박 매핑
+    // WORKOUT 레코드별 운동 세션 생성
+    // 칼로리·거리: WorkoutHealthValue 내장값 우선, 없으면 시간 창 내 레코드 합산
     final workoutRecords = d.where((r) => r.type == HealthDataType.WORKOUT).toList();
     final workouts = workoutRecords.map((w) {
       double sumDist = 0;
@@ -287,22 +323,27 @@ class HealthService {
       final hrInWindow = <double>[];
 
       for (final r in d) {
-        // 운동 세션 시간 창과 교차(intersection)하는 레코드 필터링
-        // 기존: 서브 레코드 전체가 창 안에 있어야 함 → 너무 엄격
-        // 변경: 표준 구간 교차 조건 사용 (deduplicateByPriority 와 동일 논리)
         final inWindow = r.dateFrom.isBefore(w.dateTo) && r.dateTo.isAfter(w.dateFrom);
         if (!inWindow) continue;
         if (r.type == HealthDataType.DISTANCE_DELTA) sumDist += r.value;
-        if (r.type == HealthDataType.ACTIVE_ENERGY_BURNED) sumCal += r.value;
+        // windowed 칼로리: ACTIVE_ENERGY_BURNED + TOTAL_CALORIES_BURNED 모두 시도
+        if (r.type == HealthDataType.ACTIVE_ENERGY_BURNED ||
+            r.type == HealthDataType.TOTAL_CALORIES_BURNED) {
+          sumCal += r.value;
+        }
         if (r.type == HealthDataType.HEART_RATE) hrInWindow.add(r.value);
       }
+
+      // WorkoutHealthValue 내장값 우선 (없으면 시간 창 합산값 사용)
+      final finalCal  = w.workoutCalories > 0 ? w.workoutCalories : sumCal;
+      final finalDist = w.workoutDistanceM > 0 ? w.workoutDistanceM : sumDist;
 
       return WorkoutSession(
         exerciseType: w.value.toInt(),
         startTime:    w.dateFrom,
         endTime:      w.dateTo,
-        distanceKm:   sumDist / 1000, // 미터 → 킬로미터
-        calories:     sumCal,
+        distanceKm:   finalDist / 1000,
+        calories:     finalCal,
         avgHeartRate: hrInWindow.isEmpty
             ? 0.0
             : hrInWindow.fold(0.0, (s, v) => s + v) / hrInWindow.length,

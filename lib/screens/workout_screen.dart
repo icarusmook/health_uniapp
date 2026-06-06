@@ -126,8 +126,8 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text('오늘 운동 (${_filtered.length}건)',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  // 오늘 운동 헤더 — 건수 + 총 소모 칼로리
+                  _WorkoutSummaryHeader(workouts: _filtered),
                   const SizedBox(height: 8),
                   if (_filtered.isEmpty)
                     const Center(
@@ -148,13 +148,51 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     );
   }
 
-  static Widget _dot(Color color, String label) => Row(
-        children: [
-          Container(
-              width: 8, height: 8,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 4),
-          Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-        ],
-      );
 }
+
+// 오늘 운동 건수 + 총 소모 칼로리 요약 헤더
+class _WorkoutSummaryHeader extends StatelessWidget {
+  final List<WorkoutSession> workouts;
+  const _WorkoutSummaryHeader({required this.workouts});
+
+  @override
+  Widget build(BuildContext context) {
+    final totalCal = workouts.fold(0.0, (s, w) => s + w.calories);
+    final totalMin = workouts.fold(0, (s, w) => s + w.duration.inMinutes);
+
+    return Row(
+      children: [
+        Text('오늘 운동 (${workouts.length}건)',
+            style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        const Spacer(),
+        if (totalMin > 0) ...[
+          const Icon(Icons.timer_outlined, size: 13, color: Colors.grey),
+          const SizedBox(width: 2),
+          Text('$totalMin분',
+              style: const TextStyle(fontSize: 12, color: Colors.grey)),
+          const SizedBox(width: 10),
+        ],
+        if (totalCal > 0) ...[
+          const Icon(Icons.local_fire_department_outlined,
+              size: 13, color: Color(0xFFE87040)),
+          const SizedBox(width: 2),
+          Text('${totalCal.toStringAsFixed(0)} kcal',
+              style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFFE87040),
+                  fontWeight: FontWeight.w600)),
+        ],
+      ],
+    );
+  }
+}
+
+Widget _dot(Color color, String label) => Row(
+      children: [
+        Container(
+            width: 8, height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+      ],
+    );
