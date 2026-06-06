@@ -82,11 +82,13 @@ class _TimelineScreenState extends State<TimelineScreen> {
                               ),
                             )
                           else
-                            ...(_events.asMap().entries.map((e) =>
+                            ...[
+                              for (int i = 0; i < _events.length; i++)
                                 TimelineEventTile(
-                                  event: e.value,
-                                  isLast: e.key == _events.length - 1,
-                                ))),
+                                  event: _events[i],
+                                  isLast: i == _events.length - 1,
+                                ),
+                            ],
                         ],
                       ),
                     ),
