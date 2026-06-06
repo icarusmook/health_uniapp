@@ -99,6 +99,30 @@ class HealthService {
     );
   }
 
+  /// 같은 기기+타입 그룹 내 포함 관계 중복 제거
+  /// — 삼성헬스가 동일 데이터를 "5분 단위 + 30분 집계"처럼 이중 기록할 때 작은 구간 제거
+  /// — 구간 길이 내림차순 정렬 후, 이미 보관된 큰 구간에 완전히 포함되는 레코드는 버림
+  List<HealthRecord> _removeContainedRecords(List<HealthRecord> records) {
+    if (records.length <= 1) return records;
+
+    // 구간 길이 내림차순 → 동일 길이면 값 내림차순 (큰 값 우선 보존)
+    final sorted = [...records]..sort((a, b) {
+      final durA = a.dateTo.difference(a.dateFrom).inSeconds;
+      final durB = b.dateTo.difference(b.dateFrom).inSeconds;
+      if (durB != durA) return durB.compareTo(durA);
+      return b.value.compareTo(a.value);
+    });
+
+    final kept = <HealthRecord>[];
+    for (final r in sorted) {
+      // 이미 보관한 레코드가 r을 완전히 포함하면 r은 이중 집계 대상 → 제거
+      final isContained = kept.any((k) =>
+          !k.dateFrom.isAfter(r.dateFrom) && !k.dateTo.isBefore(r.dateTo));
+      if (!isContained) kept.add(r);
+    }
+    return kept;
+  }
+
   /// 기기 우선순위 중복 제거 — 동일 타입·겹치는 시간대에 Galaxy와 COROS가 모두 있으면
   /// Galaxy 유지, COROS 제거. WORKOUT은 양쪽 모두 유지(운동 화면에서 출처 명시).
   List<HealthRecord> deduplicateByPriority(List<HealthRecord> records) {
@@ -114,8 +138,11 @@ class HealthService {
 
     final result = <HealthRecord>[];
     for (final typeRecords in byType.values) {
-      final galaxy = typeRecords.where((r) => r.deviceName == 'Galaxy Watch').toList();
-      final coros  = typeRecords.where((r) => r.deviceName == 'COROS').toList();
+      // 같은 기기 내 포함 관계 중복 먼저 제거 (삼성헬스 이중 집계 방지)
+      final galaxy = _removeContainedRecords(
+          typeRecords.where((r) => r.deviceName == 'Galaxy Watch').toList());
+      final coros  = _removeContainedRecords(
+          typeRecords.where((r) => r.deviceName == 'COROS').toList());
       final other  = typeRecords
           .where((r) => r.deviceName != 'Galaxy Watch' && r.deviceName != 'COROS')
           .toList();
