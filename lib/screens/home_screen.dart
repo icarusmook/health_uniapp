@@ -3,7 +3,6 @@ import 'package:health/health.dart';
 import 'package:intl/intl.dart';
 import '../services/health_service.dart';
 import '../models/aggregated_data.dart';
-import '../models/health_data.dart';
 import '../widgets/device_legend.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/calorie_ring_chart.dart';
@@ -20,7 +19,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _loading = true;
   TodaySummary _summary = const TodaySummary();
-  List<HealthRecord> _records = [];
   double _galaxyCalories = 0;
   double _corosCalories = 0;
 
@@ -50,7 +48,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
     setState(() {
-      _records  = records;
       _summary  = summary;
       _galaxyCalories = gCal;
       _corosCalories = cCal;
