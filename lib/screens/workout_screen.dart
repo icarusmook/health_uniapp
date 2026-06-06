@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/health_service.dart';
+import '../models/aggregated_data.dart';
+import '../widgets/weekly_bar_chart.dart';
+import '../widgets/workout_card.dart';
 
 class WorkoutScreen extends StatefulWidget {
   final HealthService service;
@@ -9,16 +12,138 @@ class WorkoutScreen extends StatefulWidget {
   State<WorkoutScreen> createState() => _WorkoutScreenState();
 }
 
-class _WorkoutScreenState extends State<WorkoutScreen> {
+class _WorkoutScreenState extends State<WorkoutScreen>
+    with SingleTickerProviderStateMixin {
+  bool _loading = true;
+  List<WorkoutSession> _todayWorkouts = [];
+  Map<int, List<WorkoutSession>> _weekWorkouts = {};
+  late TabController _tabController;
+  int _filterIndex = 0; // 0=전체, 1=Galaxy, 2=COROS
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 3, vsync: this)
+      ..addListener(() {
+        if (!_tabController.indexIsChanging) {
+          setState(() => _filterIndex = _tabController.index);
+        }
+      });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final records = await widget.service.fetchTodayData();
+    final summary = widget.service.aggregateToday(records);
+    final week    = await widget.service.fetchWeekWorkouts();
+    if (!mounted) return;
+    setState(() {
+      _todayWorkouts = summary.workouts;
+      _weekWorkouts  = week;
+      _loading       = false;
+    });
+  }
+
+  List<WorkoutSession> get _filtered {
+    switch (_filterIndex) {
+      case 1:  return _todayWorkouts.where((w) => w.deviceName == 'Galaxy Watch').toList();
+      case 2:  return _todayWorkouts.where((w) => w.deviceName == 'COROS').toList();
+      default: return _todayWorkouts;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
-        title: const Text('운동 기록'),
         backgroundColor: const Color(0xFF378ADD),
-        foregroundColor: Colors.white,
+        title: const Text('운동 기록',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white60,
+          indicatorColor: Colors.white,
+          tabs: const [Tab(text: '전체'), Tab(text: 'Galaxy'), Tab(text: 'COROS')],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, color: Colors.white),
+            onPressed: _load,
+          ),
+        ],
       ),
-      body: const Center(child: Text('운동 기록 화면 (준비 중)')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Card(
+                    elevation: 0,
+                    color: Theme.of(context).colorScheme.surface,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('이번 주 운동 시간',
+                              style: TextStyle(fontSize: 12, color: Colors.grey)),
+                          const SizedBox(height: 12),
+                          WeeklyBarChart(weekData: _weekWorkouts),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              _dot(const Color(0xFF378ADD), 'Galaxy Watch'),
+                              const SizedBox(width: 16),
+                              _dot(const Color(0xFF1D9E75), 'COROS'),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('오늘 운동 (${_filtered.length}건)',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  const SizedBox(height: 8),
+                  if (_filtered.isEmpty)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('운동 기록이 없습니다.',
+                            style: TextStyle(color: Colors.grey)),
+                      ),
+                    )
+                  else
+                    ...(_filtered.map((w) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: WorkoutCard(workout: w),
+                        ))),
+                ],
+              ),
+            ),
     );
   }
+
+  static Widget _dot(Color color, String label) => Row(
+        children: [
+          Container(
+              width: 8, height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 4),
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+        ],
+      );
 }
