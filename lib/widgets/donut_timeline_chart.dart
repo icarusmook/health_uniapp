@@ -3,6 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:health/health.dart';
 import '../models/health_data.dart';
 
+// 시간당 기기 활성·운동 여부 (사전 계산)
+class _HourSlot {
+  final bool galaxy;
+  final bool coros;
+  final bool workout;
+  const _HourSlot({required this.galaxy, required this.coros, required this.workout});
+}
+
 // 24시간 도넛 차트 (2중 링)
 // 내부 링: 기기 활성 시간 — 파란(Galaxy), 초록(COROS), 회색(미착용)
 // 외부 링: 운동 기록 구간 — 주황(#FF6D00) 하이라이트
@@ -16,31 +24,56 @@ class DonutTimelineChart extends StatefulWidget {
 }
 
 class _DonutTimelineChartState extends State<DonutTimelineChart> {
-  int? _selectedHour;
+  // 차트 크기 상수 — 탭 핸들러와 SizedBox가 공유
+  static const double _chartSize = 200.0;
 
-  // 해당 시간대(h)에 특정 기기(device)의 레코드가 있는지 확인
-  // deviceName은 HealthRecord의 getter (sourceApp 기반)
-  bool _deviceInHour(int h, String device) {
-    return widget.records.any((r) {
-      if (r.deviceName != device) return false;
-      final base      = DateTime(r.dateFrom.year, r.dateFrom.month, r.dateFrom.day);
-      final hourStart = base.add(Duration(hours: h));
-      final hourEnd   = hourStart.add(const Duration(hours: 1));
-      return r.dateFrom.isBefore(hourEnd) && r.dateTo.isAfter(hourStart);
+  int? _selectedHour;
+  late List<_HourSlot> _hourSlots;
+
+  @override
+  void initState() {
+    super.initState();
+    _buildSlots();
+  }
+
+  @override
+  void didUpdateWidget(DonutTimelineChart old) {
+    super.didUpdateWidget(old);
+    // 레코드 리스트가 교체됐을 때만 재계산
+    if (!identical(old.records, widget.records)) _buildSlots();
+  }
+
+  // 오늘 날짜를 기준으로 24개 시간 슬롯 사전 계산
+  // (레코드별 날짜 기준이 아닌 오늘 기준 — 자정 넘김 레코드도 정확히 처리)
+  void _buildSlots() {
+    final today = DateTime.now();
+    final base  = DateTime(today.year, today.month, today.day);
+    _hourSlots = List.generate(24, (h) {
+      final hStart = base.add(Duration(hours: h));
+      final hEnd   = hStart.add(const Duration(hours: 1));
+      bool galaxy = false, coros = false, workout = false;
+      for (final r in widget.records) {
+        if (r.dateFrom.isBefore(hEnd) && r.dateTo.isAfter(hStart)) {
+          if (r.deviceName == 'Galaxy Watch') { galaxy = true; }
+          else if (r.deviceName == 'COROS') { coros = true; }
+          if (r.type == HealthDataType.WORKOUT) { workout = true; }
+        }
+      }
+      return _HourSlot(galaxy: galaxy, coros: coros, workout: workout);
     });
   }
 
-  // 선택된 시간대의 착용 기기 이름 반환
+  // 선택된 시간대의 착용 기기 이름 반환 (사전 계산 슬롯 활용)
   String _hourSummary(int h) {
-    if (_deviceInHour(h, 'Galaxy Watch')) return 'Galaxy Watch';
-    if (_deviceInHour(h, 'COROS')) return 'COROS';
+    if (_hourSlots[h].galaxy) return 'Galaxy Watch';
+    if (_hourSlots[h].coros) return 'COROS';
     return '미착용';
   }
 
   // 탭 위치를 시간대(0~23)로 변환 — 자정=12시 방향 기준
   void _handleTap(Offset pos) {
-    const size = 200.0;
-    final center = const Offset(size / 2, size / 2);
+    const size = _chartSize;
+    final center = Offset(size / 2, size / 2);
     final dx   = pos.dx - center.dx;
     final dy   = pos.dy - center.dy;
     final dist = sqrt(dx * dx + dy * dy);
@@ -58,14 +91,11 @@ class _DonutTimelineChartState extends State<DonutTimelineChart> {
 
   @override
   Widget build(BuildContext context) {
-    // Galaxy Watch / COROS 활성 시간 집계
+    // Galaxy Watch / COROS 활성 시간 집계 (사전 계산 슬롯 활용)
     int galaxyH = 0, corosH = 0;
-    for (int h = 0; h < 24; h++) {
-      if (_deviceInHour(h, 'Galaxy Watch')) {
-        galaxyH++;
-      } else if (_deviceInHour(h, 'COROS')) {
-        corosH++;
-      }
+    for (final slot in _hourSlots) {
+      if (slot.galaxy) { galaxyH++; }
+      else if (slot.coros) { corosH++; }
     }
 
     return Column(
@@ -73,13 +103,12 @@ class _DonutTimelineChartState extends State<DonutTimelineChart> {
         GestureDetector(
           onTapDown: (d) => _handleTap(d.localPosition),
           child: SizedBox(
-            width: 200,
-            height: 200,
+            width: _chartSize,
+            height: _chartSize,
             child: CustomPaint(
               painter: _DonutPainter(
-                records: widget.records,
+                hourSlots: _hourSlots,
                 selectedHour: _selectedHour,
-                deviceInHour: _deviceInHour,
               ),
               // 도넛 중앙 텍스트: 선택 시 해당 시간, 미선택 시 "오늘"
               child: Center(
@@ -137,14 +166,13 @@ class _DonutTimelineChartState extends State<DonutTimelineChart> {
 
 // CustomPainter — 내부 기기 링 + 외부 운동 링 그리기
 class _DonutPainter extends CustomPainter {
-  final List<HealthRecord> records;
+  final List<_HourSlot> hourSlots;
   final int? selectedHour;
-  final bool Function(int h, String device) deviceInHour;
 
-  const _DonutPainter({
-    required this.records,
+  // List는 컴파일 타임 상수가 아니므로 const 생략
+  _DonutPainter({
+    required this.hourSlots,
     required this.selectedHour,
-    required this.deviceInHour,
   });
 
   @override
@@ -160,16 +188,10 @@ class _DonutPainter extends CustomPainter {
       final startAngle = (-pi / 2) + h * 15 * pi / 180;
       final sweepAngle = 13.5 * pi / 180; // 15° 중 1.5° 간격 (세그먼트 사이 공백)
 
-      final hasGalaxy  = deviceInHour(h, 'Galaxy Watch');
-      final hasCoros   = deviceInHour(h, 'COROS');
-      // 해당 시간대에 WORKOUT 타입 레코드가 있으면 운동 링 표시
-      final hasWorkout = records.any((r) {
-        if (r.type != HealthDataType.WORKOUT) return false;
-        final base   = DateTime(r.dateFrom.year, r.dateFrom.month, r.dateFrom.day);
-        final hStart = base.add(Duration(hours: h));
-        final hEnd   = hStart.add(const Duration(hours: 1));
-        return r.dateFrom.isBefore(hEnd) && r.dateTo.isAfter(hStart);
-      });
+      // 사전 계산된 슬롯에서 기기·운동 여부 조회
+      final hasGalaxy  = hourSlots[h].galaxy;
+      final hasCoros   = hourSlots[h].coros;
+      final hasWorkout = hourSlots[h].workout;
 
       // 기기에 따라 내부 링 색상 결정
       Color innerColor;
@@ -218,5 +240,5 @@ class _DonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DonutPainter old) =>
-      old.selectedHour != selectedHour || old.records.length != records.length;
+      old.selectedHour != selectedHour || !identical(old.hourSlots, hourSlots);
 }

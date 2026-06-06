@@ -62,7 +62,7 @@ class TimelineEventTile extends StatelessWidget {
                                   ? Colors.orange
                                   : null)),
                       // 기기 정보 + 상세 데이터 부제목
-                      Text(_subLabel(deviceColor),
+                      Text(_subLabel(),
                           style: TextStyle(fontSize: 11, color: deviceColor)),
                     ],
                   ),
@@ -104,7 +104,7 @@ class TimelineEventTile extends StatelessWidget {
   }
 
   // 이벤트 종류별 부제목 문자열 생성
-  String _subLabel(Color deviceColor) {
+  String _subLabel() {
     switch (event.type) {
       case TimelineEventType.sleep:
         // 수면: 기기 + 총 수면 시간 (시:분 형식)
