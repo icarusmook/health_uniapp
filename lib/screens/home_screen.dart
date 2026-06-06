@@ -31,7 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     if (!mounted) return;
     setState(() => _loading = true);
-    await widget.service.checkPermissions(); // Health Connect 권한 요청
+    await widget.service.requestPermissions(); // Health Connect 권한 요청
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
 
