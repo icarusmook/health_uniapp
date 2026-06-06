@@ -17,10 +17,10 @@ class WeeklyBarChart extends StatelessWidget {
       final sessions = weekData[i + 1] ?? [];
       final gMin = sessions
           .where((w) => w.deviceName == 'Galaxy Watch')
-          .fold(0.0, (s, w) => s + w.duration.inMinutes);
+          .fold(0.0, (s, w) => s + w.duration.inMinutes.clamp(0, 1440).toDouble());
       final cMin = sessions
           .where((w) => w.deviceName == 'COROS')
-          .fold(0.0, (s, w) => s + w.duration.inMinutes);
+          .fold(0.0, (s, w) => s + w.duration.inMinutes.clamp(0, 1440).toDouble());
 
       return BarChartGroupData(
         x: i,

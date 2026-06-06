@@ -18,7 +18,7 @@ class WorkoutCard extends StatelessWidget {
 
     return Card(
       elevation: 0,
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -85,7 +85,7 @@ class WorkoutCard extends StatelessWidget {
     );
   }
 
-  Widget _stat(String label, String value) => Column(
+  static Widget _stat(String label, String value) => Column(
         children: [
           Text(value,
               style: const TextStyle(
@@ -95,7 +95,7 @@ class WorkoutCard extends StatelessWidget {
         ],
       );
 
-  IconData _icon(int type) {
+  static IconData _icon(int type) {
     switch (type) {
       case 56:  return Icons.directions_run;
       case 79:  return Icons.directions_walk;
