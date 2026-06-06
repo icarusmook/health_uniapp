@@ -99,6 +99,27 @@ class HealthService {
     );
   }
 
+  // 기기명 패턴 판별 헬퍼 — deviceName이 원시 패키지명일 때도 처리 (외부에서도 사용 가능)
+  static bool isGalaxyDevice(String deviceName) {
+    final n = deviceName.toLowerCase();
+    return n == 'galaxy watch' || n.contains('samsung') || n.contains('shealth');
+  }
+
+  static bool isCorosDevice(String deviceName) {
+    final n = deviceName.toLowerCase();
+    return n == 'coros' || n.contains('coros');
+  }
+
+  /// 오늘 데이터의 타입별 고유 소스 앱 패키지명 반환 (설정 화면 디버그용)
+  Future<Map<String, Set<String>>> fetchDebugSourceApps() async {
+    final records = await fetchTodayData();
+    final result = <String, Set<String>>{};
+    for (final r in records) {
+      result.putIfAbsent(r.type.name, () => <String>{}).add(r.sourceApp);
+    }
+    return result;
+  }
+
   /// 같은 기기+타입 그룹 내 포함 관계 중복 제거
   /// — 삼성헬스가 동일 데이터를 "5분 단위 + 30분 집계"처럼 이중 기록할 때 작은 구간 제거
   /// — 구간 길이 내림차순 정렬 후, 이미 보관된 큰 구간에 완전히 포함되는 레코드는 버림
@@ -140,11 +161,11 @@ class HealthService {
     for (final typeRecords in byType.values) {
       // 같은 기기 내 포함 관계 중복 먼저 제거 (삼성헬스 이중 집계 방지)
       final galaxy = _removeContainedRecords(
-          typeRecords.where((r) => r.deviceName == 'Galaxy Watch').toList());
+          typeRecords.where((r) => isGalaxyDevice(r.deviceName)).toList());
       final coros  = _removeContainedRecords(
-          typeRecords.where((r) => r.deviceName == 'COROS').toList());
+          typeRecords.where((r) => isCorosDevice(r.deviceName)).toList());
       final other  = typeRecords
-          .where((r) => r.deviceName != 'Galaxy Watch' && r.deviceName != 'COROS')
+          .where((r) => !isGalaxyDevice(r.deviceName) && !isCorosDevice(r.deviceName))
           .toList();
 
       // Galaxy 레코드 전부 유지
@@ -169,14 +190,17 @@ class HealthService {
   TodaySummary aggregateToday(List<HealthRecord> records) {
     final d = deduplicateByPriority(records);
 
-    // 기기별 걸음수 및 합계
+    // 총 걸음수 — 기기 미식별 레코드도 포함 (deviceName 매칭 실패 시 0이 되는 버그 방지)
+    final steps = d
+        .where((r) => r.type == HealthDataType.STEPS)
+        .fold(0, (s, r) => s + r.value.toInt());
+    // 기기별 분리 (표시용 — 패턴 매칭으로 미식별 패키지명도 처리)
     final galaxySteps = d
-        .where((r) => r.type == HealthDataType.STEPS && r.deviceName == 'Galaxy Watch')
+        .where((r) => r.type == HealthDataType.STEPS && isGalaxyDevice(r.deviceName))
         .fold(0, (s, r) => s + r.value.toInt());
     final corosSteps = d
-        .where((r) => r.type == HealthDataType.STEPS && r.deviceName == 'COROS')
+        .where((r) => r.type == HealthDataType.STEPS && isCorosDevice(r.deviceName))
         .fold(0, (s, r) => s + r.value.toInt());
-    final steps = galaxySteps + corosSteps;
 
     // 총 활동 칼로리 합산
     final calories = d
@@ -210,16 +234,20 @@ class HealthService {
           )
         : null;
 
-    // 기기별 거리 (미터 → 킬로미터) 및 합계
+    // 총 거리 — 기기 미식별 레코드도 포함 (미터 → 킬로미터)
+    final distanceKm = d
+            .where((r) => r.type == HealthDataType.DISTANCE_DELTA)
+            .fold(0.0, (s, r) => s + r.value) /
+        1000;
+    // 기기별 분리 (표시용)
     final galaxyDistKm = d
-            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && r.deviceName == 'Galaxy Watch')
+            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && isGalaxyDevice(r.deviceName))
             .fold(0.0, (s, r) => s + r.value) /
         1000;
     final corosDistKm = d
-            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && r.deviceName == 'COROS')
+            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && isCorosDevice(r.deviceName))
             .fold(0.0, (s, r) => s + r.value) /
         1000;
-    final distanceKm = galaxyDistKm + corosDistKm;
 
     // WORKOUT 레코드별 동일 시간대 내 거리·칼로리·심박 매핑
     final workoutRecords = d.where((r) => r.type == HealthDataType.WORKOUT).toList();
@@ -365,7 +393,7 @@ class HealthService {
       final dev = r.deviceName;
       if (prevDevice.isNotEmpty &&
           prevDevice != dev &&
-          (dev == 'Galaxy Watch' || dev == 'COROS') &&
+          (isGalaxyDevice(dev) || isCorosDevice(dev)) &&
           prevTime != null &&
           r.dateFrom.difference(prevTime).inMinutes > 30) {
         events.add(TimelineEvent(
@@ -377,7 +405,7 @@ class HealthService {
         ));
       }
       // Galaxy Watch 또는 COROS 기기만 교체 추적 대상으로 사용
-      if (dev == 'Galaxy Watch' || dev == 'COROS') {
+      if (isGalaxyDevice(dev) || isCorosDevice(dev)) {
         prevDevice = dev;
         prevTime = r.dateFrom;
       }

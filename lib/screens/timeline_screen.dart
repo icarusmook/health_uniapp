@@ -118,8 +118,8 @@ class _TimelineScreenState extends State<TimelineScreen> {
   }
 }
 
-// 섹션 카드 — 제목 + 이벤트 목록
-class _TimelineCard extends StatelessWidget {
+// 섹션 카드 — 헤더 탭으로 접기/펼치기 가능
+class _TimelineCard extends StatefulWidget {
   final String title;
   final List<TimelineEvent> events;
   final String emptyText;
@@ -131,34 +131,80 @@ class _TimelineCard extends StatelessWidget {
   });
 
   @override
+  State<_TimelineCard> createState() => _TimelineCardState();
+}
+
+class _TimelineCardState extends State<_TimelineCard> {
+  bool _expanded = true; // 기본: 펼침
+
+  @override
   Widget build(BuildContext context) {
     return Card(
       elevation: 0,
       color: Theme.of(context).colorScheme.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            const SizedBox(height: 12),
-            if (events.isEmpty)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(emptyText,
-                      style: const TextStyle(color: Colors.grey)),
-                ),
-              )
-            else
-              for (int i = 0; i < events.length; i++)
-                TimelineEventTile(
-                  event: events[i],
-                  isLast: i == events.length - 1,
-                ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          // 헤더 — 탭으로 접기/펼치기
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Text(widget.title,
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black87)),
+                  const SizedBox(width: 8),
+                  // 건수 배지
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade200,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('${widget.events.length}건',
+                        style: const TextStyle(
+                            fontSize: 10, color: Colors.grey)),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                    color: Colors.grey,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // 이벤트 목록 (펼침 상태에서만 표시)
+          if (_expanded) ...[
+            const Divider(height: 1, thickness: 1),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: widget.events.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(widget.emptyText,
+                            style: const TextStyle(color: Colors.grey)),
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (int i = 0; i < widget.events.length; i++)
+                          TimelineEventTile(
+                            event: widget.events[i],
+                            isLast: i == widget.events.length - 1,
+                          ),
+                      ],
+                    ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

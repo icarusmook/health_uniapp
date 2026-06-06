@@ -62,9 +62,9 @@ class _WorkoutScreenState extends State<WorkoutScreen>
   void _applyFilter() {
     switch (_filterIndex) {
       case 1:
-        _filtered = _todayWorkouts.where((w) => w.deviceName == 'Galaxy Watch').toList();
+        _filtered = _todayWorkouts.where((w) => w.isGalaxyWatch).toList();
       case 2:
-        _filtered = _todayWorkouts.where((w) => w.deviceName == 'COROS').toList();
+        _filtered = _todayWorkouts.where((w) => w.isCoros).toList();
       default:
         _filtered = List.of(_todayWorkouts);
     }

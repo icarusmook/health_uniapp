@@ -8,7 +8,7 @@ class WorkoutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGalaxy    = workout.deviceName == 'Galaxy Watch';
+    final isGalaxy    = workout.isGalaxyWatch;
     final deviceColor = isGalaxy ? const Color(0xFF378ADD) : const Color(0xFF1D9E75);
 
     final dur = workout.duration;
@@ -56,7 +56,7 @@ class WorkoutCard extends StatelessWidget {
                       BoxDecoration(color: deviceColor, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 4),
-                Text(workout.deviceName,
+                Text(workout.displayDeviceName,
                     style: TextStyle(fontSize: 11, color: deviceColor)),
               ],
             ),

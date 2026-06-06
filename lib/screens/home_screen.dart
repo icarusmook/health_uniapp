@@ -36,25 +36,26 @@ class _HomeScreenState extends State<HomeScreen> {
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
 
-    // 칼로리 값 1회만 계산 (dedup 이중 계산 제거)
+    // 기기별 칼로리 (HealthService 패턴 매칭 헬퍼로 미식별 패키지명도 처리)
     final deduped = widget.service.deduplicateByPriority(records);
     final gCal = deduped
         .where((r) =>
             r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
-            r.deviceName == 'Galaxy Watch')
+            HealthService.isGalaxyDevice(r.deviceName))
         .fold(0.0, (s, r) => s + r.value);
     final cCal = deduped
         .where((r) =>
             r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
-            r.deviceName == 'COROS')
+            HealthService.isCorosDevice(r.deviceName))
         .fold(0.0, (s, r) => s + r.value);
 
     if (!mounted) return;
     setState(() {
-      _summary  = summary;
-      _galaxyCalories = gCal;
-      _corosCalories = cCal;
-      _loading  = false;
+      _summary = summary;
+      // 기기 분리 실패 시(gCal+cCal==0) 전체 칼로리를 Galaxy 색으로 fallback
+      _galaxyCalories = (gCal + cCal > 0) ? gCal : summary.calories;
+      _corosCalories  = (gCal + cCal > 0) ? cCal : 0;
+      _loading = false;
     });
   }
 

@@ -49,7 +49,7 @@ class _MainScreenState extends State<MainScreen> {
       HomeScreen(service: _service),
       WorkoutScreen(service: _service),
       TimelineScreen(service: _service),
-      const SettingsScreen(),
+      SettingsScreen(service: _service),
     ];
   }
 

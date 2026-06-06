@@ -47,6 +47,24 @@ class WorkoutSession {
 
   // 운동 이름 자동 생성 (시간대 + 종목, 예: "저녁 러닝")
   String get name => buildExerciseName(startTime, exerciseType);
+
+  // deviceName이 원시 패키지명일 수 있으므로 패턴 매칭으로 기기 판별
+  bool get isGalaxyWatch {
+    final n = deviceName.toLowerCase();
+    return n == 'galaxy watch' || n.contains('samsung') || n.contains('shealth');
+  }
+
+  bool get isCoros {
+    final n = deviceName.toLowerCase();
+    return n == 'coros' || n.contains('coros');
+  }
+
+  // 카드 표시용 기기명 (미식별 시 원본 그대로)
+  String get displayDeviceName {
+    if (isGalaxyWatch) return 'Galaxy Watch';
+    if (isCoros) return 'COROS';
+    return deviceName;
+  }
 }
 
 // ── 오늘 전체 요약 (홈 화면용) ─────────────────────────────────────
