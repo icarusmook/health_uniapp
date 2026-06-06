@@ -119,7 +119,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.all(16),
                       child: CalorieDonutChart(
                         workouts: _summary.workouts,
-                        totalCalories: _galaxyCalories + _corosCalories,
+                        galaxyCalories: _galaxyCalories,
+                        corosCalories: _corosCalories,
                       ),
                     ),
                   ),

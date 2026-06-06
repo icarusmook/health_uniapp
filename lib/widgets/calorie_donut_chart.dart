@@ -10,12 +10,14 @@ import '../models/aggregated_data.dart';
 /// - 하단: 세션별 시간·칼로리 목록
 class CalorieDonutChart extends StatefulWidget {
   final List<WorkoutSession> workouts;
-  final double totalCalories;
+  final double galaxyCalories; // Galaxy Watch TOTAL_CALORIES_BURNED 합산
+  final double corosCalories;  // COROS 운동 세션별 칼로리 합산
 
   const CalorieDonutChart({
     super.key,
     required this.workouts,
-    required this.totalCalories,
+    required this.galaxyCalories,
+    required this.corosCalories,
   });
 
   @override
@@ -59,7 +61,8 @@ class _CalorieDonutChartState extends State<CalorieDonutChart> {
                 IgnorePointer(
                   child: _CenterInfo(
                     workout: selected,
-                    totalCalories: widget.totalCalories,
+                    galaxyCalories: widget.galaxyCalories,
+                    corosCalories: widget.corosCalories,
                   ),
                 ),
               ],
@@ -120,15 +123,23 @@ class _CalorieDonutChartState extends State<CalorieDonutChart> {
   }
 }
 
-// 도넛 중앙 정보 — 기본: 총 칼로리 / 선택 시: 세션 상세
+// 도넛 중앙 정보
+// - 기본: Galaxy 소모칼로리 + COROS 세션 합산 → 총 kcal
+// - 세션 탭 시: 해당 세션 이름·칼로리·시간 범위
 class _CenterInfo extends StatelessWidget {
   final WorkoutSession? workout;
-  final double totalCalories;
+  final double galaxyCalories;
+  final double corosCalories;
 
-  const _CenterInfo({required this.workout, required this.totalCalories});
+  const _CenterInfo({
+    required this.workout,
+    required this.galaxyCalories,
+    required this.corosCalories,
+  });
 
   @override
   Widget build(BuildContext context) {
+    // 세션 선택 상태: 해당 세션 상세 표시
     if (workout case final w?) {
       final color = w.isGalaxyWatch ? const Color(0xFF378ADD) : const Color(0xFF1D9E75);
       return Column(
@@ -153,14 +164,65 @@ class _CenterInfo extends StatelessWidget {
         ],
       );
     }
+
+    // 기본 상태: Galaxy + COROS 분리 표시 → 합계
+    final total = galaxyCalories + corosCalories;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          totalCalories.toStringAsFixed(0),
-          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+        // Galaxy 소모칼로리
+        _CalRow(
+          color: const Color(0xFF378ADD),
+          label: 'G',
+          value: galaxyCalories,
         ),
-        const Text('kcal', style: TextStyle(fontSize: 12, color: Colors.grey)),
+        // COROS 세션 합산
+        _CalRow(
+          color: const Color(0xFF1D9E75),
+          label: 'C',
+          value: corosCalories,
+        ),
+        const SizedBox(height: 3),
+        // 합계
+        Text(
+          total.toStringAsFixed(0),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        ),
+        const Text('kcal', style: TextStyle(fontSize: 11, color: Colors.grey)),
+      ],
+    );
+  }
+}
+
+// 중앙 기기별 칼로리 한 줄 (● G 100)
+class _CalRow extends StatelessWidget {
+  final Color color;
+  final String label;
+  final double value;
+
+  const _CalRow({
+    required this.color,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 5, height: 5,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 3),
+        Text(
+          '$label ${value.toStringAsFixed(0)}',
+          style: TextStyle(
+              fontSize: 10,
+              color: color,
+              fontWeight: FontWeight.w600),
+        ),
       ],
     );
   }
