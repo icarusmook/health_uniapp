@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:health/health.dart';
 import 'package:intl/intl.dart';
 import '../services/health_service.dart';
 import '../models/aggregated_data.dart';
