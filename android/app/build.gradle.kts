@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.icarusmook.health_uniapp"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36  // url_launcher_android, androidx.core 1.17.0 요구사항
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

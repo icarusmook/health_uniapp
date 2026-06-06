@@ -11,6 +11,9 @@ class HealthService {
 
   final Health _health = Health();
 
+  // 동시 권한 요청 방지 — 첫 번째 요청이 진행 중이면 완료까지 대기
+  bool _permissionRequestInProgress = false;
+
   /// 읽어올 데이터 타입 목록 (CLAUDE.md 기준 — VO2MAX는 health 12.2.1에 미지원)
   /// health 패키지의 HealthDataType enum에 VO2MAX 상수가 없으므로 제외
   static const List<HealthDataType> _types = [
@@ -43,9 +46,18 @@ class HealthService {
     return await _health.hasPermissions(_types) ?? false;
   }
 
-  /// 권한 요청 팝업 실행 (런처가 없으면 false 반환)
+  /// 권한 요청 팝업 실행 — 동시에 여러 화면에서 호출해도 다이얼로그는 한 번만 표시
   Future<bool> requestPermissions() async {
-    return await _health.requestAuthorization(_types);
+    if (_permissionRequestInProgress) {
+      // 다른 요청이 진행 중이면 권한 부여 여부만 확인해서 반환
+      return await _health.hasPermissions(_types) ?? false;
+    }
+    _permissionRequestInProgress = true;
+    try {
+      return await _health.requestAuthorization(_types);
+    } finally {
+      _permissionRequestInProgress = false;
+    }
   }
 
   /// 오늘 00:00 ~ 현재 시각 데이터 읽기
