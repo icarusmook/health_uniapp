@@ -36,23 +36,35 @@ class _HomeScreenState extends State<HomeScreen> {
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
 
-    // 기기별 칼로리 (HealthService 패턴 매칭 헬퍼로 미식별 패키지명도 처리)
     final deduped = widget.service.deduplicateByPriority(records);
-    final gCal = deduped
+
+    // Galaxy: TOTAL_CALORIES_BURNED 합산 (삼성헬스가 갤럭시워치 수집분 기록)
+    // 없으면 ACTIVE_ENERGY_BURNED로 폴백
+    var gCal = deduped
         .where((r) =>
-            r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
+            r.type == HealthDataType.TOTAL_CALORIES_BURNED &&
             HealthService.isGalaxyDevice(r.deviceName))
         .fold(0.0, (s, r) => s + r.value);
+    if (gCal == 0) {
+      gCal = deduped
+          .where((r) =>
+              r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
+              HealthService.isGalaxyDevice(r.deviceName))
+          .fold(0.0, (s, r) => s + r.value);
+    }
+
+    // COROS: 운동 세션별 내장 칼로리 합산 (WorkoutHealthValue.totalEnergyBurned)
+    // TOTAL_CALORIES_BURNED를 별도로 쓰지 않는 COROS의 칼로리 소스
     final cCal = deduped
         .where((r) =>
-            r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
+            r.type == HealthDataType.WORKOUT &&
             HealthService.isCorosDevice(r.deviceName))
-        .fold(0.0, (s, r) => s + r.value);
+        .fold(0.0, (s, r) => s + r.workoutCalories);
 
     if (!mounted) return;
     setState(() {
       _summary = summary;
-      // 기기 분리 실패 시(gCal+cCal==0) 전체 칼로리를 Galaxy 색으로 fallback
+      // 기기 분리도 실패하면 전체 칼로리를 Galaxy 색으로 fallback
       _galaxyCalories = (gCal + cCal > 0) ? gCal : summary.calories;
       _corosCalories  = (gCal + cCal > 0) ? cCal : 0;
       _loading = false;
