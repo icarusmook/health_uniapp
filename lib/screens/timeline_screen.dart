@@ -74,23 +74,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  // 운동 기록 섹션 — 수면·운동 세션·워치교체
-                  _TimelineCard(
-                    title: '운동 기록',
-                    events: _activityEvents,
-                    emptyText: '운동 기록이 없습니다.',
-                  ),
-                  const SizedBox(height: 12),
-
-                  // 측정 데이터 섹션 — 심박수·SpO2
-                  _TimelineCard(
-                    title: '측정 데이터',
-                    events: _measurementEvents,
-                    emptyText: '측정 데이터가 없습니다.',
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 24시간 도넛 차트
+                  // 24시간 활동 분포 도넛 차트 — 수면·운동·일상생활
                   Card(
                     elevation: 0,
                     color: Theme.of(context).colorScheme.surface,
@@ -105,11 +89,27 @@ class _TimelineScreenState extends State<TimelineScreen> {
                           const SizedBox(height: 16),
                           DonutTimelineChart(records: _records),
                           const SizedBox(height: 8),
-                          const Text('세그먼트 탭 → 시간대 상세',
+                          const Text('구간 탭 → 상세 정보',
                               style: TextStyle(fontSize: 11, color: Colors.grey)),
                         ],
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 운동 기록 섹션 — 수면·운동 세션·워치교체
+                  _TimelineCard(
+                    title: '운동 기록',
+                    events: _activityEvents,
+                    emptyText: '운동 기록이 없습니다.',
+                  ),
+                  const SizedBox(height: 12),
+
+                  // 측정 데이터 섹션 — 심박수·SpO2
+                  _TimelineCard(
+                    title: '측정 데이터',
+                    events: _measurementEvents,
+                    emptyText: '측정 데이터가 없습니다.',
                   ),
                 ],
               ),
