@@ -52,6 +52,8 @@ lib/
 ├── main.dart                        # 앱 진입점, 4탭 NavigationBar
 ├── models/
 │   ├── health_data.dart             # HealthRecord (raw 레코드)
+│   │                                #   + workoutCalories (WorkoutHealthValue.totalEnergyBurned)
+│   │                                #   + workoutDistanceM (WorkoutHealthValue.totalDistance)
 │   └── aggregated_data.dart        # TodaySummary, WorkoutSession, SleepSummary,
 │                                    #   TimelineEvent, 운동명 헬퍼
 │                                    #   + WorkoutSession.isGalaxyWatch/isCoros/displayDeviceName
@@ -60,20 +62,26 @@ lib/
 │   └── health_service.dart         # Health Connect 연동 전담 (싱글톤)
 │                                    #   + isGalaxyDevice/isCorosDevice 정적 헬퍼
 │                                    #   + fetchDebugSourceApps (설정 화면용)
+│                                    #   + _workoutTypeToCode() (HealthWorkoutActivityType → int)
+│                                    #   + WorkoutHealthValue 분기 처리 (_toHealthRecord)
 ├── screens/
-│   ├── home_screen.dart            # 화면1: 오늘 요약 (기기별 걸음수·거리 분리 표시)
-│   ├── workout_screen.dart         # 화면2: 운동 기록 (일별 막대그래프, 기기 필터 수정)
+│   ├── home_screen.dart            # 화면1: 오늘 요약 (걸음수·거리·심박·수면·SpO2)
+│   │                                #   CalorieDonutChart 제거됨 (운동탭으로 이동)
+│   ├── workout_screen.dart         # 화면2: 운동 기록 (도넛차트+세션 카드 연동)
+│   │                                #   _selectedWorkoutIndex 상태, 카드 탭 시 도넛 하이라이트
 │   ├── timeline_screen.dart        # 화면3: 하루 타임라인 (운동/측정 섹션 분리, 접기)
 │   └── settings_screen.dart        # 화면4: 설정 (데이터 소스 확인 기능)
 └── widgets/
     ├── device_legend.dart           # 기기 출처 범례 (파란점/초록점)
     ├── metric_card.dart             # 지표 카드 (걸음수·거리·심박·페이스)
     ├── split_metric_card.dart       # 기기별 분리 지표 카드 (합계 + Galaxy/COROS 분리)
-    ├── calorie_ring_chart.dart      # 칼로리 도넛 링 차트
+    ├── calorie_donut_chart.dart     # 24시간 도넛 차트 (운동탭 전용, 외부 제어형)
+    │                                #   selectedIndex + onSessionSelected 콜백으로 부모와 연동
+    ├── calorie_ring_chart.dart      # (구) 칼로리 링 차트 — 현재 미사용
     ├── sleep_card.dart              # 수면 카드
     ├── weekly_bar_chart.dart        # 일별 운동 막대 차트 (key 0=6일전~6=오늘)
     ├── workout_card.dart            # 운동 세션 카드
-    ├── donut_timeline_chart.dart    # 24시간 도넛 차트
+    ├── donut_timeline_chart.dart    # 24시간 도넛 차트 (타임라인 화면용)
     └── timeline_event_tile.dart     # 타임라인 이벤트 타일
 
 android/
@@ -424,6 +432,106 @@ String buildExerciseName(DateTime start, int type)
       .fold(0, (s, r) => s + r.value.toInt());
   ```
 - **교훈**: UI 표시용 기기별 분리와 서비스 집계용 total은 항상 별도 경로로 계산할 것. total을 기기별 합으로 계산하면 미식별 기기 데이터가 유실됨.
+
+#### T3-17. WORKOUT 레코드 칼로리·거리 항상 0 — WorkoutHealthValue vs NumericHealthValue
+- **증상**: 운동 탭에서 모든 세션 칼로리가 0, 거리도 0
+- **원인**: WORKOUT 타입의 `health` 패키지 value는 `WorkoutHealthValue`이지, `NumericHealthValue`가 아님.
+  기존 코드는 `p.value is NumericHealthValue`만 체크하여 WORKOUT 레코드의 value를 항상 0.0으로 처리.
+  `WorkoutHealthValue`에는 `totalEnergyBurned`(kcal)과 `totalDistance`(m) 필드가 있음.
+- **해결**: `_toHealthRecord()`에 `WorkoutHealthValue` 분기 추가
+  ```dart
+  } else if (p.value is WorkoutHealthValue) {
+    final w = p.value as WorkoutHealthValue;
+    value = _workoutTypeToCode(w.workoutActivityType).toDouble(); // 운동 종목 코드
+    workoutCalories = (w.totalEnergyBurned ?? 0).toDouble();
+    workoutDistanceM = (w.totalDistance ?? 0).toDouble();
+  }
+  ```
+  - `HealthRecord`에 `workoutCalories`, `workoutDistanceM` 필드 추가 (기본값 0)
+  - `aggregateToday()`에서 세션 칼로리 우선순위: `workoutCalories > 0 ? workoutCalories : sumCal`
+- **주의**: `w.totalEnergyBurned ?? 0` 반환 타입은 `num`, `double` 아님 → `.toDouble()` 필수
+- **교훈**: WORKOUT 레코드는 반드시 `WorkoutHealthValue` 분기로 처리. 운동 종목명 자동 생성도 이 value에서 `workoutActivityType` 꺼냄.
+
+#### T3-18. 삼성헬스 소모칼로리(315kcal) vs Health Connect(100kcal) 불일치 — 의도된 차이
+- **증상**: 삼성헬스 앱의 "소모 칼로리 315kcal"와 앱 표시 100kcal 불일치
+- **조사 결과**: 삼성헬스의 "소모 칼로리" = 운동 세션 칼로리 + 일상 생활 기초대사·활동 칼로리.
+  Health Connect에는 운동 세션 기준 `TOTAL_CALORIES_BURNED`만 기록됨 (약 100kcal).
+  일상 생활 칼로리(기초대사 포함)는 Health Connect API를 통해 읽을 수 없음.
+- **결정**: 현재 방식 유지 (운동 세션 칼로리만 표시). 삼성헬스 내부 값과 다름은 정상.
+- **디버깅 방법**: `[RAW]` 로그 블록을 aggregateToday()에 임시 추가하여 중복제거 전 raw 레코드 확인
+  ```dart
+  debugPrint('[RAW] type=${r.type.name} val=${r.value} src=${r.sourceApp} ${r.dateFrom}~${r.dateTo}');
+  ```
+  로그 확인 후 삭제할 것 (배포 전 반드시 제거).
+
+#### T3-19. CalorieDonutChart — 홈탭 제거, 운동탭으로 이동 + 세션 카드 연동
+- **변경 배경**: 홈탭에 도넛 차트와 운동탭에 세션 목록이 중복. 운동탭으로 통합.
+- **구현**:
+  1. `calorie_donut_chart.dart`: StatefulWidget → StatelessWidget (외부 제어형으로 전환)
+     - `selectedIndex` (int?) + `onSessionSelected` (ValueChanged<int?>) 매개변수 추가
+     - 내부 `_selectedIndex` 상태 제거. 탭 이벤트 시 `onSessionSelected` 호출.
+  2. `home_screen.dart`: CalorieDonutChart Card, `_galaxyCalories`, `_corosCalories` 상태,
+     deduplicateByPriority 호출 블록 모두 제거. `import health/health.dart` 제거.
+  3. `workout_screen.dart`: 도넛 차트 추가 + 세션 카드 연동
+     - `_selectedWorkoutIndex` 상태 추가 (도넛+카드 공유)
+     - `_applyFilter()` 시 `_selectedWorkoutIndex = null` 리셋
+     - `_galaxyCalories` / `_corosCalories` getter: `_filtered` 기준 기기별 합산
+     - CalorieDonutChart를 막대 그래프 아래, 세션 목록 위에 배치
+     - WorkoutCard를 GestureDetector + AnimatedContainer로 감싸 선택 시 기기색 border 표시
+- **연동 동작**:
+  - 도넛 호(arc) 탭 → 세션 카드 border 하이라이트
+  - 세션 카드 탭 → 도넛 호 확대 + 중앙에 세션 상세 표시
+  - 탭 필터(전체/Galaxy/COROS) 변경 → 선택 초기화, 도넛도 해당 기기 세션만 표시
+
+#### T3-21. 걸음수·거리 과다 집계 — 폰 내장 만보계 이중 집계
+- **증상**: 홈 화면 걸음수 12,000+, Galaxy Watch 7,070 / COROS 0인데 합계가 비정상적으로 높음
+- **원인**: `deduplicateByPriority()`에서 Galaxy·COROS가 아닌 "other" 소스
+  (폰 내장 만보계 `com.google.android.gms` 등)를 **Galaxy와 겹쳐도 무조건 추가**했기 때문.
+  ```dart
+  result.addAll(other);  // ← 이중 집계 원인
+  ```
+- **해결**: `other` 레코드도 COROS와 동일하게 Galaxy 겹침 검사 적용 + 내부 중복 제거
+  ```dart
+  for (final c in [...coros, ..._removeContainedRecords(other)]) {
+    final overlaps = galaxy.any(
+      (g) => g.dateFrom.isBefore(c.dateTo) && g.dateTo.isAfter(c.dateFrom),
+    );
+    if (!overlaps) result.add(c);
+  }
+  ```
+- **수정 파일**: `lib/services/health_service.dart` — `deduplicateByPriority()`
+
+#### T3-22. COROS 걸음수·거리 항상 0 — 삼성헬스 전일 구간 레코드 충돌
+- **증상**: COROS 걸음수 331보가 집계되지 않고 0으로 표시
+- **원인**: 삼성헬스가 STEPS를 `[00:00~23:59]` 전일 구간 단일 레코드로 기록.
+  `deduplicateByPriority()`에서 COROS `[14:00~22:00]` 구간이 Galaxy 전일 구간과
+  "겹친다"고 판단돼 제거됨. 실제로는 두 기기가 다른 시간대를 착용.
+- **해결**: STEPS·DISTANCE_DELTA는 두 기기가 물리적으로 다른 시간대에 측정한 값이므로
+  교차 중복 제거 대신 각각 별도 집계 후 합산.
+  COROS는 dedup을 거친 `d` 대신 원본 `records`에서 COROS 내부 중복만 제거 후 집계.
+  ```dart
+  // Galaxy — dedup 결과(d) 사용 (폰 만보계 이중 집계 방지 적용)
+  final galaxySteps = d
+      .where((r) => r.type == HealthDataType.STEPS && isGalaxyDevice(r.deviceName))
+      .fold(0, (s, r) => s + r.value.toInt());
+  // COROS — 원본 records에서 내부 중복만 제거 후 별도 집계
+  final corosSteps = _removeContainedRecords(
+          records.where((r) => r.type == HealthDataType.STEPS && isCorosDevice(r.deviceName)).toList())
+      .fold(0, (s, r) => s + r.value.toInt());
+  final steps = galaxySteps + corosSteps;
+  ```
+  거리(`DISTANCE_DELTA`)도 동일 패턴 적용.
+- **주의**: HEART_RATE·CALORIES 등 순간 측정값은 기존 dedup 유지 (동시 측정 시 Galaxy 우선).
+- **수정 파일**: `lib/services/health_service.dart` — `aggregateToday()`
+
+#### T3-20. 도넛 차트 내 세션 목록 중복 제거
+- **변경 배경**: `calorie_donut_chart.dart` 내부에 세션 목록(`_SessionRow`)이 있었으나,
+  운동탭에 `WorkoutCard` 목록이 동일한 내용을 이미 표시 → 중복
+- **해결**: `calorie_donut_chart.dart`에서 `_SessionRow` 클래스 및 세션 목록 렌더링 블록 삭제.
+  힌트 텍스트("세션 탭 → 상세")도 제거. 세션 없을 때 "오늘 운동 기록 없음" 텍스트만 유지
+  (단, 운동탭에서는 `_filtered.isNotEmpty` 조건으로 카드 자체가 숨겨지므로 실제 표시 안 됨).
+- **수정 파일**: `lib/widgets/calorie_donut_chart.dart`
+- **현재 도넛 차트 구성**: 원형 차트 + 중앙 칼로리 정보만 표시. 세션 목록은 아래 WorkoutCard 목록이 담당.
 
 #### T3-16. 운동탭 기기별 필터 — 빈 목록 반환
 - **증상**: Galaxy / COROS 탭 선택 시 운동 세션이 0건으로 표시

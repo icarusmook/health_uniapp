@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:health/health.dart';
 import 'package:intl/intl.dart';
 import '../services/health_service.dart';
 import '../models/aggregated_data.dart';
 import '../widgets/device_legend.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/split_metric_card.dart';
-import '../widgets/calorie_donut_chart.dart';
 import '../widgets/sleep_card.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -20,8 +18,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _loading = true;
   TodaySummary _summary = const TodaySummary();
-  double _galaxyCalories = 0;
-  double _corosCalories = 0;
 
   @override
   void initState() {
@@ -32,41 +28,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     if (!mounted) return;
     setState(() => _loading = true);
-    await widget.service.requestPermissions(); // Health Connect 권한 요청
+    await widget.service.requestPermissions();
     final records = await widget.service.fetchTodayData();
     final summary = widget.service.aggregateToday(records);
-
-    final deduped = widget.service.deduplicateByPriority(records);
-
-    // Galaxy: TOTAL_CALORIES_BURNED 합산 (삼성헬스가 갤럭시워치 수집분 기록)
-    // 없으면 ACTIVE_ENERGY_BURNED로 폴백
-    var gCal = deduped
-        .where((r) =>
-            r.type == HealthDataType.TOTAL_CALORIES_BURNED &&
-            HealthService.isGalaxyDevice(r.deviceName))
-        .fold(0.0, (s, r) => s + r.value);
-    if (gCal == 0) {
-      gCal = deduped
-          .where((r) =>
-              r.type == HealthDataType.ACTIVE_ENERGY_BURNED &&
-              HealthService.isGalaxyDevice(r.deviceName))
-          .fold(0.0, (s, r) => s + r.value);
-    }
-
-    // COROS: 운동 세션별 내장 칼로리 합산 (WorkoutHealthValue.totalEnergyBurned)
-    // TOTAL_CALORIES_BURNED를 별도로 쓰지 않는 COROS의 칼로리 소스
-    final cCal = deduped
-        .where((r) =>
-            r.type == HealthDataType.WORKOUT &&
-            HealthService.isCorosDevice(r.deviceName))
-        .fold(0.0, (s, r) => s + r.workoutCalories);
 
     if (!mounted) return;
     setState(() {
       _summary = summary;
-      // 기기 분리도 실패하면 전체 칼로리를 Galaxy 색으로 fallback
-      _galaxyCalories = (gCal + cCal > 0) ? gCal : summary.calories;
-      _corosCalories  = (gCal + cCal > 0) ? cCal : 0;
       _loading = false;
     });
   }
@@ -109,31 +77,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   const DeviceLegend(),
                   const SizedBox(height: 16),
 
-                  // 칼로리 도넛 차트 — 24시간 시계 위 운동 세션 호 표시
-                  Card(
-                    elevation: 0,
-                    color: Theme.of(context).colorScheme.surface,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: CalorieDonutChart(
-                        workouts: _summary.workouts,
-                        galaxyCalories: _galaxyCalories,
-                        corosCalories: _corosCalories,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 걸음수 — Galaxy/COROS 분리 + 합계
+                  // 걸음수 — Galaxy 걸음수 + COROS 운동거리 병기
+                  // COROS PACE 3는 일상 걸음수를 Health Connect에 기록하지 않으므로
+                  // COROS 행에는 운동 세션 이동거리를 대신 표시
                   SplitMetricCard(
                     icon: Icons.directions_walk,
                     label: '걸음수',
-                    totalValue: _summary.steps.toString(),
+                    totalValue: _summary.galaxySteps.toString(),
                     unit: 'steps',
                     galaxyValue: _summary.galaxySteps.toString(),
-                    corosValue: _summary.corosSteps.toString(),
+                    corosValue: _summary.corosDistanceKm > 0
+                        ? '운동 ${_summary.corosDistanceKm.toStringAsFixed(1)} km'
+                        : '—',
                   ),
                   const SizedBox(height: 8),
 

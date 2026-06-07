@@ -2,93 +2,100 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/aggregated_data.dart';
 
-/// 홈 화면 칼로리 도넛 차트
+/// 운동 탭 칼로리 도넛 차트 (외부 제어형 — 선택 상태는 부모가 관리)
 /// - 24시간 원형 시계 위에 운동 세션을 호(arc)로 표시
 /// - 12시 방향 = 자정(00:00), 시계 방향으로 시간 진행
 /// - 파란색: Galaxy Watch 세션, 초록색: COROS 세션
 /// - 중앙: 총 칼로리 (세션 탭 시 해당 세션 정보로 전환)
 /// - 하단: 세션별 시간·칼로리 목록
-class CalorieDonutChart extends StatefulWidget {
+class CalorieDonutChart extends StatelessWidget {
   final List<WorkoutSession> workouts;
-  final double galaxyCalories; // Galaxy Watch TOTAL_CALORIES_BURNED 합산
+  final double galaxyCalories; // Galaxy Watch 소모 칼로리 합산
   final double corosCalories;  // COROS 운동 세션별 칼로리 합산
+  final int? selectedIndex;    // 현재 선택된 세션 인덱스 (부모가 관리)
+  final ValueChanged<int?> onSessionSelected; // 선택 변경 콜백
+
+  static const double _chartSize = 200.0;
+  static const double _ringRadius = 74.0;
+  static const double _ringWidth = 22.0;
 
   const CalorieDonutChart({
     super.key,
     required this.workouts,
     required this.galaxyCalories,
     required this.corosCalories,
+    required this.onSessionSelected,
+    this.selectedIndex,
   });
 
   @override
-  State<CalorieDonutChart> createState() => _CalorieDonutChartState();
-}
-
-class _CalorieDonutChartState extends State<CalorieDonutChart> {
-  int? _selectedIndex;
-
-  static const double _chartSize = 200.0;
-  static const double _ringRadius = 74.0;
-  static const double _ringWidth = 22.0;
-
-  @override
   Widget build(BuildContext context) {
-    final selected = (_selectedIndex != null && _selectedIndex! < widget.workouts.length)
-        ? widget.workouts[_selectedIndex!]
+    final selected = (selectedIndex != null && selectedIndex! < workouts.length)
+        ? workouts[selectedIndex!]
         : null;
+
+    // 시계 문자판 스타일 4방향 레이블 텍스트 스타일
+    const labelStyle = TextStyle(
+      fontSize: 10,
+      color: Colors.grey,
+      fontWeight: FontWeight.w500,
+    );
 
     return Column(
       children: [
-        // 도넛 차트 영역
-        GestureDetector(
-          onTapDown: (d) => _onTap(d.localPosition),
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: _chartSize,
-            height: _chartSize,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                CustomPaint(
-                  size: const Size(_chartSize, _chartSize),
-                  painter: _DonutPainter(
-                    workouts: widget.workouts,
-                    selectedIndex: _selectedIndex,
-                    ringRadius: _ringRadius,
-                    ringWidth: _ringWidth,
-                  ),
+        // 상단 레이블: 0시 (자정, 12시 방향)
+        const Text('0시', style: labelStyle),
+        const SizedBox(height: 2),
+        // 차트 좌우에 18시/6시 레이블 — crossAxisAlignment.center로 수직 중앙 정렬
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // 좌측 레이블: 18시 (9시 방향)
+            const SizedBox(width: 32, child: Text('18시', style: labelStyle, textAlign: TextAlign.center)),
+            GestureDetector(
+              onTapDown: (d) => _onTap(d.localPosition),
+              behavior: HitTestBehavior.opaque,
+              child: SizedBox(
+                width: _chartSize,
+                height: _chartSize,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CustomPaint(
+                      size: const Size(_chartSize, _chartSize),
+                      painter: _DonutPainter(
+                        workouts: workouts,
+                        selectedIndex: selectedIndex,
+                        ringRadius: _ringRadius,
+                        ringWidth: _ringWidth,
+                      ),
+                    ),
+                    IgnorePointer(
+                      child: _CenterInfo(
+                        workout: selected,
+                        galaxyCalories: galaxyCalories,
+                        corosCalories: corosCalories,
+                      ),
+                    ),
+                  ],
                 ),
-                IgnorePointer(
-                  child: _CenterInfo(
-                    workout: selected,
-                    galaxyCalories: widget.galaxyCalories,
-                    corosCalories: widget.corosCalories,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        // 탭 힌트
-        Text(
-          widget.workouts.isEmpty ? '오늘 운동 기록 없음' : '세션 탭 → 상세',
-          style: const TextStyle(fontSize: 10, color: Colors.grey),
-        ),
-        // 세션 목록 — 시간·칼로리 표시
-        if (widget.workouts.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          const Divider(height: 1),
-          const SizedBox(height: 4),
-          for (int i = 0; i < widget.workouts.length; i++)
-            _SessionRow(
-              workout: widget.workouts[i],
-              isSelected: i == _selectedIndex,
-              onTap: () => setState(
-                () => _selectedIndex = (i == _selectedIndex) ? null : i,
               ),
             ),
-        ],
+            // 우측 레이블: 6시 (3시 방향)
+            const SizedBox(width: 32, child: Text('6시', style: labelStyle, textAlign: TextAlign.center)),
+          ],
+        ),
+        const SizedBox(height: 2),
+        // 하단 레이블: 12시 (정오, 6시 방향)
+        const Text('12시', style: labelStyle),
+        const SizedBox(height: 4),
+        // 탭 힌트 — 세션이 없을 때만 표시 (있을 땐 아래 WorkoutCard 목록 참조)
+        if (workouts.isEmpty)
+          const Text(
+            '오늘 운동 기록 없음',
+            style: TextStyle(fontSize: 10, color: Colors.grey),
+          ),
       ],
     );
   }
@@ -101,7 +108,7 @@ class _CalorieDonutChartState extends State<CalorieDonutChart> {
 
     // 링 바깥이나 안쪽 탭 → 선택 해제
     if ((dist - _ringRadius).abs() > _ringWidth) {
-      setState(() => _selectedIndex = null);
+      onSessionSelected(null);
       return;
     }
 
@@ -110,16 +117,16 @@ class _CalorieDonutChartState extends State<CalorieDonutChart> {
     if (angle < 0) angle += 2 * pi;
     final tapMin = (angle / (2 * pi)) * 1440;
 
-    for (int i = 0; i < widget.workouts.length; i++) {
-      final w = widget.workouts[i];
+    for (int i = 0; i < workouts.length; i++) {
+      final w = workouts[i];
       final startMin = w.startTime.hour * 60.0 + w.startTime.minute;
       final endMin   = w.endTime.hour * 60.0 + w.endTime.minute;
       if (tapMin >= startMin && tapMin <= endMin) {
-        setState(() => _selectedIndex = (i == _selectedIndex) ? null : i);
+        onSessionSelected(i == selectedIndex ? null : i);
         return;
       }
     }
-    setState(() => _selectedIndex = null);
+    onSessionSelected(null);
   }
 }
 
@@ -224,80 +231,6 @@ class _CalRow extends StatelessWidget {
               fontWeight: FontWeight.w600),
         ),
       ],
-    );
-  }
-}
-
-// 세션 행 — 도넛 아래 목록
-class _SessionRow extends StatelessWidget {
-  final WorkoutSession workout;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _SessionRow({
-    required this.workout,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color =
-        workout.isGalaxyWatch ? const Color(0xFF378ADD) : const Color(0xFF1D9E75);
-    String pad2(int n) => n.toString().padLeft(2, '0');
-    final timeStr =
-        '${workout.startTime.hour}:${pad2(workout.startTime.minute)}'
-        ' ~ ${workout.endTime.hour}:${pad2(workout.endTime.minute)}';
-    final dur = workout.duration;
-    final durStr = dur.inHours > 0
-        ? '${dur.inHours}h ${dur.inMinutes % 60}분'
-        : '${dur.inMinutes}분';
-
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        margin: const EdgeInsets.symmetric(vertical: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? color.withValues(alpha: 0.08) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            // 기기 색 점
-            Container(
-              width: 7, height: 7,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            // 운동명
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(workout.name,
-                      style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w500)),
-                  Text('$timeStr  ($durStr)',
-                      style: const TextStyle(
-                          fontSize: 10, color: Colors.grey)),
-                ],
-              ),
-            ),
-            // 칼로리
-            Text(
-              workout.calories > 0
-                  ? '${workout.calories.toStringAsFixed(0)} kcal'
-                  : '—',
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: workout.calories > 0 ? color : Colors.grey),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

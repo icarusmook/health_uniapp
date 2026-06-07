@@ -98,45 +98,69 @@ class _DonutTimelineChartState extends State<DonutTimelineChart> {
       else if (slot.coros) { corosH++; }
     }
 
+    // 시계 문자판 스타일 4방향 레이블 텍스트 스타일
+    const labelStyle = TextStyle(
+      fontSize: 10,
+      color: Colors.grey,
+      fontWeight: FontWeight.w500,
+    );
+
     return Column(
       children: [
-        GestureDetector(
-          onTapDown: (d) => _handleTap(d.localPosition),
-          child: SizedBox(
-            width: _chartSize,
-            height: _chartSize,
-            child: CustomPaint(
-              painter: _DonutPainter(
-                hourSlots: _hourSlots,
-                selectedHour: _selectedHour,
-              ),
-              // 도넛 중앙 텍스트: 선택 시 해당 시간, 미선택 시 "오늘"
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _selectedHour != null
-                          ? '${_selectedHour!.toString().padLeft(2, '0')}:00'
-                          : '오늘',
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.bold),
+        // 상단 레이블: 0시 (자정, 12시 방향)
+        const Text('0시', style: labelStyle),
+        const SizedBox(height: 2),
+        // 차트 좌우에 6시/18시 레이블 — Row crossAxisAlignment.center로 수직 중앙 정렬
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // 좌측 레이블: 18시 (9시 방향)
+            const SizedBox(width: 32, child: Text('18시', style: labelStyle, textAlign: TextAlign.center)),
+            GestureDetector(
+              onTapDown: (d) => _handleTap(d.localPosition),
+              child: SizedBox(
+                width: _chartSize,
+                height: _chartSize,
+                child: CustomPaint(
+                  painter: _DonutPainter(
+                    hourSlots: _hourSlots,
+                    selectedHour: _selectedHour,
+                  ),
+                  // 도넛 중앙 텍스트: 선택 시 해당 시간, 미선택 시 "오늘"
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _selectedHour != null
+                              ? '${_selectedHour!.toString().padLeft(2, '0')}:00'
+                              : '오늘',
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          _selectedHour != null
+                              ? _hourSummary(_selectedHour!)
+                              : '24h',
+                          style:
+                              const TextStyle(fontSize: 11, color: Colors.grey),
+                        ),
+                      ],
                     ),
-                    Text(
-                      _selectedHour != null
-                          ? _hourSummary(_selectedHour!)
-                          : '24h',
-                      style:
-                          const TextStyle(fontSize: 11, color: Colors.grey),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+            // 우측 레이블: 6시 (3시 방향)
+            const SizedBox(width: 32, child: Text('6시', style: labelStyle, textAlign: TextAlign.center)),
+          ],
         ),
+        const SizedBox(height: 2),
+        // 하단 레이블: 12시 (정오, 6시 방향)
+        const Text('12시', style: labelStyle),
         const SizedBox(height: 12),
-        // 하단 기기별 시간 요약 — "Xh (X%) ● Galaxy Watch"
+        // 기기별 시간 요약 — "Xh (X%) ● Galaxy Watch"
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

@@ -229,11 +229,11 @@ class HealthService {
 
       // Galaxy 레코드 전부 유지
       result.addAll(galaxy);
-      // 기타 기기 레코드 전부 유지
-      result.addAll(other);
 
-      // COROS 레코드 중 Galaxy와 시간대가 겹치지 않는 것만 추가
-      for (final c in coros) {
+      // COROS·기타 기기 레코드 중 Galaxy와 시간대가 겹치지 않는 것만 추가
+      // — 폰 내장 만보계(com.google.android.gms 등)가 독립적으로 Health Connect에
+      //   기록하면 Galaxy 데이터와 이중 집계되므로 COROS와 동일하게 처리
+      for (final c in [...coros, ..._removeContainedRecords(other)]) {
         final overlaps = galaxy.any(
           (g) => g.dateFrom.isBefore(c.dateTo) && g.dateTo.isAfter(c.dateFrom),
         );
@@ -247,19 +247,32 @@ class HealthService {
 
   /// HealthRecord 리스트 → TodaySummary 집계
   TodaySummary aggregateToday(List<HealthRecord> records) {
+    // DEBUG: dedup 전 원본 TOTAL_CALORIES_BURNED 전체 확인
+    if (kDebugMode) {
+      final rawCal = records
+          .where((r) => r.type == HealthDataType.TOTAL_CALORIES_BURNED)
+          .toList();
+      final rawSum = rawCal.fold(0.0, (s, r) => s + r.value);
+      debugPrint('[RAW] TOTAL_CALORIES_BURNED: ${rawCal.length}건 = ${rawSum.toStringAsFixed(0)}kcal');
+      for (final r in rawCal) {
+        final dur = r.dateTo.difference(r.dateFrom).inMinutes;
+        debugPrint('[RAW]   ${r.deviceName} ${r.dateFrom.hour}:${r.dateFrom.minute.toString().padLeft(2,'0')}~${r.dateTo.hour}:${r.dateTo.minute.toString().padLeft(2,'0')} (${dur}min) = ${r.value.toStringAsFixed(0)}kcal');
+      }
+    }
+
     final d = deduplicateByPriority(records);
 
-    // 총 걸음수 — 기기 미식별 레코드도 포함 (deviceName 매칭 실패 시 0이 되는 버그 방지)
-    final steps = d
-        .where((r) => r.type == HealthDataType.STEPS)
-        .fold(0, (s, r) => s + r.value.toInt());
-    // 기기별 분리 (표시용 — 패턴 매칭으로 미식별 패키지명도 처리)
+    // Galaxy 걸음수 — dedup 결과에서 집계 (폰 만보계 이중 집계 방지 적용됨)
     final galaxySteps = d
         .where((r) => r.type == HealthDataType.STEPS && isGalaxyDevice(r.deviceName))
         .fold(0, (s, r) => s + r.value.toInt());
-    final corosSteps = d
-        .where((r) => r.type == HealthDataType.STEPS && isCorosDevice(r.deviceName))
+    // COROS 걸음수 — 원본 records에서 COROS 내부 중복만 제거 후 별도 집계
+    // 삼성헬스가 STEPS를 [00:00~23:59] 전일 구간으로 기록하면 dedup에서
+    // COROS 구간([14:00~22:00])이 "겹침"으로 판단돼 제거되는 문제 방지
+    final corosSteps = _removeContainedRecords(
+            records.where((r) => r.type == HealthDataType.STEPS && isCorosDevice(r.deviceName)).toList())
         .fold(0, (s, r) => s + r.value.toInt());
+    final steps = galaxySteps + corosSteps;
 
     // 칼로리 — 삼성헬스는 TOTAL_CALORIES_BURNED에 기록하므로 우선 사용
     // TOTAL_CALORIES_BURNED가 없는 기기(일부 COROS 등)는 ACTIVE_ENERGY_BURNED로 폴백
@@ -299,20 +312,17 @@ class HealthService {
           )
         : null;
 
-    // 총 거리 — 기기 미식별 레코드도 포함 (미터 → 킬로미터)
-    final distanceKm = d
-            .where((r) => r.type == HealthDataType.DISTANCE_DELTA)
-            .fold(0.0, (s, r) => s + r.value) /
-        1000;
-    // 기기별 분리 (표시용)
+    // Galaxy 거리 — dedup 결과에서 집계
     final galaxyDistKm = d
             .where((r) => r.type == HealthDataType.DISTANCE_DELTA && isGalaxyDevice(r.deviceName))
             .fold(0.0, (s, r) => s + r.value) /
         1000;
-    final corosDistKm = d
-            .where((r) => r.type == HealthDataType.DISTANCE_DELTA && isCorosDevice(r.deviceName))
+    // COROS 거리 — STEPS와 동일한 이유로 원본에서 별도 집계
+    final corosDistKm = _removeContainedRecords(
+                records.where((r) => r.type == HealthDataType.DISTANCE_DELTA && isCorosDevice(r.deviceName)).toList())
             .fold(0.0, (s, r) => s + r.value) /
         1000;
+    final distanceKm = galaxyDistKm + corosDistKm;
 
     // WORKOUT 레코드별 운동 세션 생성
     // 칼로리·거리: WorkoutHealthValue 내장값 우선, 없으면 시간 창 내 레코드 합산
@@ -364,6 +374,39 @@ class HealthService {
       sleep:            sleep,
       workouts:         workouts,
     );
+
+    // DEBUG: 칼로리 소스 상세 로그
+    if (kDebugMode) {
+      // Galaxy TOTAL_CALORIES_BURNED
+      final gTotalCal = d
+          .where((r) => r.type == HealthDataType.TOTAL_CALORIES_BURNED && isGalaxyDevice(r.deviceName))
+          .toList();
+      final gTotalCalSum = gTotalCal.fold(0.0, (s, r) => s + r.value);
+      debugPrint('[CAL] Galaxy TOTAL_CALORIES_BURNED: ${gTotalCal.length}건 = ${gTotalCalSum.toStringAsFixed(0)}kcal');
+      for (final r in gTotalCal) {
+        debugPrint('[CAL]   ${r.dateFrom.hour}:${r.dateFrom.minute.toString().padLeft(2,'0')}~${r.dateTo.hour}:${r.dateTo.minute.toString().padLeft(2,'0')} = ${r.value.toStringAsFixed(0)}kcal');
+      }
+
+      // Galaxy ACTIVE_ENERGY_BURNED
+      final gActiveCal = d
+          .where((r) => r.type == HealthDataType.ACTIVE_ENERGY_BURNED && isGalaxyDevice(r.deviceName))
+          .toList();
+      final gActiveCalSum = gActiveCal.fold(0.0, (s, r) => s + r.value);
+      debugPrint('[CAL] Galaxy ACTIVE_ENERGY_BURNED: ${gActiveCal.length}건 = ${gActiveCalSum.toStringAsFixed(0)}kcal');
+
+      // COROS WORKOUT 세션 칼로리
+      final corosWorkouts = workouts.where((w) => w.isCoros).toList();
+      final corosWorkoutCalSum = corosWorkouts.fold(0.0, (s, w) => s + w.calories);
+      debugPrint('[CAL] COROS WORKOUT 세션: ${corosWorkouts.length}건 = ${corosWorkoutCalSum.toStringAsFixed(0)}kcal');
+      for (final w in corosWorkouts) {
+        // workoutCalories 확인을 위해 원본 WORKOUT 레코드도 출력
+        final raw = d.where((r) =>
+            r.type == HealthDataType.WORKOUT &&
+            isCorosDevice(r.deviceName) &&
+            r.dateFrom == w.startTime).firstOrNull;
+        debugPrint('[CAL]   ${w.name} ${w.startTime.hour}:${w.startTime.minute.toString().padLeft(2,'0')} calories=${w.calories.toStringAsFixed(0)} workoutCalories=${raw?.workoutCalories.toStringAsFixed(0) ?? '?'}');
+      }
+    }
 
     // DEBUG: 집계 결과 로그
     if (kDebugMode) {

@@ -3,6 +3,7 @@ import '../services/health_service.dart';
 import '../models/aggregated_data.dart';
 import '../widgets/weekly_bar_chart.dart';
 import '../widgets/workout_card.dart';
+import '../widgets/calorie_donut_chart.dart';
 
 class WorkoutScreen extends StatefulWidget {
   final HealthService service;
@@ -20,6 +21,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
   late TabController _tabController;
   int _filterIndex = 0; // 0=전체, 1=Galaxy, 2=COROS
   List<WorkoutSession> _filtered = []; // 필터 결과 캐시 (build마다 재생성 방지)
+  int? _selectedWorkoutIndex; // 도넛 차트·카드 연동 선택 상태
 
   @override
   void initState() {
@@ -59,7 +61,9 @@ class _WorkoutScreenState extends State<WorkoutScreen>
   }
 
   // 필터 인덱스에 따라 _filtered 캐시를 갱신 (build마다 List 재생성 방지)
+  // 필터 변경 시 선택 상태도 초기화
   void _applyFilter() {
+    _selectedWorkoutIndex = null;
     switch (_filterIndex) {
       case 1:
         _filtered = _todayWorkouts.where((w) => w.isGalaxyWatch).toList();
@@ -69,6 +73,14 @@ class _WorkoutScreenState extends State<WorkoutScreen>
         _filtered = List.of(_todayWorkouts);
     }
   }
+
+  // 필터된 목록 기준 기기별 칼로리 합산 (도넛 차트 중앙 표시용)
+  double get _galaxyCalories => _filtered
+      .where((w) => w.isGalaxyWatch)
+      .fold(0.0, (s, w) => s + w.calories);
+  double get _corosCalories => _filtered
+      .where((w) => w.isCoros)
+      .fold(0.0, (s, w) => s + w.calories);
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +138,26 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
+                  // 칼로리 도넛 차트 — 세션 카드와 연동
+                  if (_filtered.isNotEmpty)
+                    Card(
+                      elevation: 0,
+                      color: Theme.of(context).colorScheme.surface,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: CalorieDonutChart(
+                          workouts: _filtered,
+                          galaxyCalories: _galaxyCalories,
+                          corosCalories: _corosCalories,
+                          selectedIndex: _selectedWorkoutIndex,
+                          onSessionSelected: (i) =>
+                              setState(() => _selectedWorkoutIndex = i),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
                   // 오늘 운동 헤더 — 건수 + 총 소모 칼로리
                   _WorkoutSummaryHeader(workouts: _filtered),
                   const SizedBox(height: 8),
@@ -138,10 +170,29 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                       ),
                     )
                   else
-                    ...(_filtered.map((w) => Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: WorkoutCard(workout: w),
-                        ))),
+                    for (int i = 0; i < _filtered.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: GestureDetector(
+                          onTap: () => setState(() =>
+                              _selectedWorkoutIndex =
+                                  (i == _selectedWorkoutIndex) ? null : i),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: i == _selectedWorkoutIndex
+                                  ? Border.all(
+                                      color: _filtered[i].isGalaxyWatch
+                                          ? const Color(0xFF378ADD)
+                                          : const Color(0xFF1D9E75),
+                                      width: 2)
+                                  : null,
+                            ),
+                            child: WorkoutCard(workout: _filtered[i]),
+                          ),
+                        ),
+                      ),
                 ],
               ),
             ),
