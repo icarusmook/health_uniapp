@@ -1,0 +1,98 @@
+===========================================================
+Health Unify — 작업 재개 시 참고 파일 목록
+최종 업데이트: 2026-06-07
+===========================================================
+
+■ 먼저 읽어야 할 문서
+  docs/DEV_HISTORY.md              — 전체 트러블슈팅 이력
+  docs/APP_SPEC.md                 — 화면 구성 + 데이터 흐름 전체 스펙 (★ 핵심)
+  CLAUDE.md                        — 프로젝트 정책 (색상, 기기 패턴, 운동명 규칙)
+
+■ 핵심 서비스 (데이터 처리 로직)
+  lib/services/health_service.dart
+    - fetchTodayData()             : 오늘 자정~현재 raw 레코드 읽기
+    - aggregateToday()             : HealthRecord[] → TodaySummary 집계
+    - deduplicateByPriority()      : Galaxy 우선 중복 제거, WORKOUT은 양쪽 유지
+    - _toHealthRecord()            : WorkoutHealthValue 분기 처리
+    - _removeContainedRecords()    : 삼성헬스 이중 집계(포함 구간) 제거
+    - fetchWeekWorkouts()          : 최근 7일 일별 운동 세션 맵
+    - buildTimeline()              : 수면·운동·심박·SpO2·워치교체 이벤트 생성
+    - isGalaxyDevice() / isCorosDevice() : 정적 헬퍼
+    ※ [CAL][RAW][AGG][SRC][WRK] 디버그 로그 kDebugMode에 래핑됨
+
+■ 데이터 모델
+  lib/models/health_data.dart
+    - HealthRecord: type, value, dateFrom, dateTo, sourceApp,
+                    workoutCalories, workoutDistanceM, deviceName(computed)
+  lib/models/aggregated_data.dart
+    - TodaySummary: steps, galaxySteps, corosSteps, distanceKm,
+                    galaxyDistanceKm, corosDistanceKm, calories,
+                    avgHeartRate, spo2, sleep, workouts, avgPace(computed)
+    - WorkoutSession: exerciseType, startTime, endTime, distanceKm,
+                      calories, avgHeartRate, deviceName,
+                      isGalaxyWatch/isCoros/displayDeviceName/name(computed)
+    - SleepSummary: total, deep, rem
+    - TimelineEvent: time, type, label, device, data
+
+■ 화면 구성 (lib/screens/)
+  home_screen.dart     — 탭1: 오늘 요약
+  workout_screen.dart  — 탭2: 운동 기록
+  timeline_screen.dart — 탭3: 하루 타임라인
+  settings_screen.dart — 탭4: 설정 (플레이스홀더)
+
+■ 위젯 (lib/widgets/)
+  calorie_donut_chart.dart    — 운동 탭 칼로리 도넛 (세션별 호, 탭 연동)
+  donut_timeline_chart.dart   — 타임라인 탭 활동 분포 도넛 (수면/운동/일상생활)
+  weekly_bar_chart.dart       — 일별 운동 막대 차트 (0=6일전~6=오늘)
+  workout_card.dart           — 운동 세션 카드
+  split_metric_card.dart      — Galaxy/COROS 분리 지표 카드
+  metric_card.dart            — 단일 지표 카드
+  sleep_card.dart             — 수면 카드
+  device_legend.dart          — 기기 출처 범례 (파란점/초록점)
+  timeline_event_tile.dart    — 타임라인 이벤트 타일
+  donut_timeline_chart.dart   — 타임라인 활동 분포 도넛
+  calorie_ring_chart.dart     — (구버전, 미사용 — 정리 예정)
+
+■ Android 설정
+  android/app/src/main/AndroidManifest.xml — Health Connect 권한 선언
+  android/app/src/main/kotlin/.../MainActivity.kt — FlutterFragmentActivity (중요!)
+  android/app/build.gradle.kts            — compileSdk=36, minSdk=26
+
+===========================================================
+■ 주요 기술 사항 (재개 시 기억할 것)
+===========================================================
+  1. 기기 판별: p.sourceName 사용 (p.sourceId는 health 12.x에서 항상 "")
+  2. WORKOUT 레코드 value는 WorkoutHealthValue (NumericHealthValue 아님)
+  3. 삼성헬스 소모칼로리 315kcal ≠ Health Connect 100kcal (일상 칼로리 미포함, 정상)
+  4. 운동 칼로리: workoutCalories(내장) > sumCal(TOTAL_CALORIES_BURNED 합산)
+  5. 권한 요청: requestPermissions() 사용 (checkPermissions()는 다이얼로그 없음)
+  6. MainActivity는 반드시 FlutterFragmentActivity 상속
+  7. Galaxy Watch 색 #378ADD, COROS 색 #1D9E75
+
+===========================================================
+■ COROS Health Connect 연동 이슈 (2026-06-07 확인)
+===========================================================
+  - 현재 COROS 앱이 Health Connect에 데이터를 전혀 쓰지 않는 상태
+  - [SRC] 로그에 COROS 소스 없음 → 코드 문제 아님, 기기 설정 필요
+  해결 방법:
+    1. COROS 앱 → Settings → Third-party apps → Health Connect → ON
+    2. Android 설정 → Health Connect → 앱 권한 → COROS → 쓰기 허용
+    3. COROS 앱에서 운동 탭 당겨서 수동 동기화
+  참고: COROS PACE 3는 일상 걸음수를 Health Connect에 기록하지 않음
+        (홈화면 걸음수 COROS 행 = 운동 거리 km로 대체 표시)
+
+===========================================================
+■ 다음 예정 작업 (Phase 4)
+===========================================================
+  - 설정 화면 구현 (목표 걸음수·칼로리 설정, 데이터 소스 확인)
+  - 홈 위젯 (Android App Widget)
+  - 알림 (운동 목표 달성 등)
+  - Claude API 연동 운동 분석
+  - calorie_ring_chart.dart 미사용 파일 삭제
+
+===========================================================
+■ 빌드 명령어 (Windows CMD)
+===========================================================
+  C:\flutter\flutter\bin\flutter.bat run
+  C:\flutter\flutter\bin\flutter.bat analyze
+  adb uninstall com.icarusmook.health_uniapp   (서명 충돌 시)
